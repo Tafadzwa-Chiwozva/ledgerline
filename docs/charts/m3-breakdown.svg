@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="440" viewBox="0 0 760 440">
+<rect width="100%" height="100%" fill="#fafaf9"/>
+<text x="48.0" y="28.0" font-size="16" text-anchor="start" fill="#1c1917" font-family="ui-sans-serif, sans-serif">BTC-USD update latency breakdown</text>
+<line x1="72" y1="392.0" x2="600" y2="392.0" stroke="#e7e5e4"/>
+<text x="64.0" y="396.0" font-size="11" text-anchor="end" fill="#57534e" font-family="ui-sans-serif, sans-serif">100 ns</text>
+<line x1="72" y1="280.0" x2="600" y2="280.0" stroke="#e7e5e4"/>
+<text x="64.0" y="284.0" font-size="11" text-anchor="end" fill="#57534e" font-family="ui-sans-serif, sans-serif">1.0 us</text>
+<line x1="72" y1="168.0" x2="600" y2="168.0" stroke="#e7e5e4"/>
+<text x="64.0" y="172.0" font-size="11" text-anchor="end" fill="#57534e" font-family="ui-sans-serif, sans-serif">10.0 us</text>
+<line x1="72" y1="56.0" x2="600" y2="56.0" stroke="#e7e5e4"/>
+<text x="64.0" y="60.0" font-size="11" text-anchor="end" fill="#57534e" font-family="ui-sans-serif, sans-serif">100.0 us</text>
+<rect x="97.0" y="280.2" width="37.0" height="111.8" fill="#0f766e"/>
+<rect x="142.0" y="176.2" width="37.0" height="215.8" fill="#b45309"/>
+<text x="138.0" y="408.0" font-size="12" text-anchor="middle" fill="#44403c" font-family="ui-sans-serif, sans-serif">queue</text>
+<rect x="229.0" y="174.4" width="37.0" height="217.6" fill="#0f766e"/>
+<rect x="274.0" y="111.4" width="37.0" height="280.6" fill="#b45309"/>
+<text x="270.0" y="408.0" font-size="12" text-anchor="middle" fill="#44403c" font-family="ui-sans-serif, sans-serif">parse</text>
+<rect x="361.0" y="173.0" width="37.0" height="219.0" fill="#0f766e"/>
+<rect x="406.0" y="101.3" width="37.0" height="290.7" fill="#b45309"/>
+<text x="402.0" y="408.0" font-size="12" text-anchor="middle" fill="#44403c" font-family="ui-sans-serif, sans-serif">apply</text>
+<rect x="493.0" y="135.3" width="37.0" height="256.7" fill="#0f766e"/>
+<rect x="538.0" y="68.8" width="37.0" height="323.2" fill="#b45309"/>
+<text x="534.0" y="408.0" font-size="12" text-anchor="middle" fill="#44403c" font-family="ui-sans-serif, sans-serif">wire</text>
+<rect x="616" y="70" width="12" height="8" fill="#0f766e"/>
+<text x="634.0" y="78.0" font-size="12" text-anchor="start" fill="#1c1917" font-family="ui-sans-serif, sans-serif">p50</text>
+<rect x="616" y="90" width="12" height="8" fill="#b45309"/>
+<text x="634.0" y="98.0" font-size="12" text-anchor="start" fill="#1c1917" font-family="ui-sans-serif, sans-serif">p99</text>
+<text x="72.0" y="44.0" font-size="12" text-anchor="start" fill="#44403c" font-family="ui-sans-serif, sans-serif">n=15838 applied updates. Percentile is the bucket upper edge.</text>
+<text x="380.0" y="428.0" font-size="12" text-anchor="middle" fill="#44403c" font-family="ui-sans-serif, sans-serif">Stage</text>
+<text x="18" y="220" font-size="12" fill="#44403c" font-family="ui-sans-serif, sans-serif" transform="rotate(-90 18,220)" text-anchor="middle">Nanoseconds (log scale)</text>
+</svg>

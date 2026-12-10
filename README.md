@@ -4,8 +4,9 @@ A C++20 limit order book and matching engine. One symbol, one thread, price-time
 priority, fixed-point prices, and a hot path that does not allocate. M1 is the
 book and the evidence that it is the book you think it is. M2 is the measurement:
 the flash1 harness, an open-loop latency sweep, and the same driver on the
-`std::map` book. A live Coinbase feed, a backtester, and a gateway are not in
-this tree.
+`std::map` book. M3 is the live path: a Coinbase Advanced Trade level2 feed,
+a lock-free queue into an L2 book, and a binary log that replays offline.
+A backtester and a gateway are not in this tree.
 
 This is a portfolio project. The interesting part is not that an order book can
 match a buy and a sell. It is that most public ones do not match each other.
@@ -38,17 +39,20 @@ What this tree actually measured is in [Results](#results).
 ## Layout
 
 ```
-include/ledgerline/    book, reference book, replay, SHA-256
-src/replay.cpp         text and binary order files
+include/ledgerline/    book, reference book, replay, SHA-256, L2 book, SPSC ring
+src/                   order-file replay, feed parse, feed log, Coinbase session
 adapters/flash1/       C ABI for the survey harness
-tests/                 unit, differential, allocation, adapter
+tests/                 unit, differential, allocation, adapter, feed, SPSC
 fuzz/                  libFuzzer over the same differential check
 bench/                 closed-loop Google Benchmark (not the latency claim)
 tools/ledgerline-replay
+tools/ledgerline-feed  live top of book, record, probe, offline replay
 tools/open_loop.cpp    open-loop latency and the rdtsc service loop
-scripts/m2_measure.sh  rebuilds the numbers, CSVs, and charts
+scripts/m2_measure.sh  rebuilds the M2 numbers, CSVs, and charts
+scripts/m3_measure.sh  reruns the live BTC-USD capture and redraws the feed charts
+fixtures/coinbase/     a short BTC-USD capture and its book digest
 bench-results/         the CSVs those charts were drawn from
-docs/charts/           SVG: latency vs load, CDF, percentiles, harness bars
+docs/charts/           SVG for the M2 sweep and the M3 feed
 docs/DESIGN.md
 ```
 
@@ -129,8 +133,14 @@ for the build line. `engine_on_batch` is deliberately not exported.
 
 ## Build
 
-C++20. CMake presets. Warnings are errors. Dependencies are fetched: GoogleTest
-for tests, Google Benchmark for `bench/`. No other libraries.
+C++20. CMake presets. Warnings are errors. GoogleTest and Google Benchmark are
+fetched for tests and `bench/`. The feed also fetches simdjson 3.13.0
+(`0c0ce1bd48baa0677dc7c0945ea7cd1e8b52b297`) and IXWebSocket 11.4.5
+(`c5a02f1066fb0fde48f80f51178429a27f689a39`) with CMake FetchContent. TLS is
+the system OpenSSL, and the deflate extension uses the system zlib. The fuzz
+preset turns tests and tools off, so that job does not fetch the feed
+libraries. CI installs `libssl-dev` and `zlib1g-dev` on every job that
+compiles the feed.
 
 ```sh
 cmake --preset clang-release
@@ -138,8 +148,10 @@ cmake --build --preset clang-release
 ctest --preset clang-release
 ```
 
-Other presets: `gcc-debug`, `clang-debug`, `asan`, `ubsan`, `fuzz`. The fuzz
-preset needs Clang. A short run:
+Other presets: `gcc-debug`, `clang-debug`, `asan`, `ubsan`, `tsan`, `fuzz`. The
+fuzz preset needs Clang. TSan is not combined with ASan. The allocation test
+replaces `operator new`, which TSan's runtime also defines, so that one
+binary is not linked in the TSan build. A short fuzz run:
 
 ```sh
 cmake --preset fuzz -DLEDGERLINE_BUILD_TESTS=OFF -DLEDGERLINE_BUILD_BENCH=OFF
@@ -148,7 +160,9 @@ cmake --build --preset fuzz --target ledgerline_fuzz
 ```
 
 CI (`.github/workflows/ci.yml`) builds with gcc and clang, runs the tests,
-runs ASan+UBSan, runs those 10,000 fuzz inputs, and builds the release bench.
+runs ASan+UBSan, runs TSan (including the SPSC stress test), runs those
+10,000 fuzz inputs, and builds the release tools. None of those jobs open a
+socket. The live capture is `scripts/m3_measure.sh`, and it is not CI.
 
 ## Replay
 
@@ -191,6 +205,263 @@ SHA256 d050cb0f1341281bb989e494cf705bf977381ac7e1ac5247d942c5770a2de3dd
 ```
 
 `--check <hex>` exits non-zero on a mismatch. Same input, same bytes.
+
+## Live feed
+
+`ledgerline-feed` reads public market data. It does not sign orders and it
+does not send a JWT. The URL is `wss://advanced-trade-ws.coinbase.com`. The
+user socket (`wss://advanced-trade-ws-user.coinbase.com`) is not used.
+
+```sh
+./build/clang-release/tools/ledgerline-feed --product BTC-USD
+./build/clang-release/tools/ledgerline-feed --product BTC-USD --duration 900 \
+  --csv bench-results/m3-latency.csv
+./build/clang-release/tools/ledgerline-feed --product BTC-USD --duration 30 \
+  --record capture.llf3 --max-record-bytes 4500000
+./build/clang-release/tools/ledgerline-feed --probe --product BTC-USD
+./build/clang-release/tools/ledgerline-feed --replay capture.llf3 \
+  --product BTC-USD --expect <hex>
+```
+
+Omitting `--duration` runs for 30 seconds. The latency run below passed 900.
+`--record` stops on a record boundary once the file would pass
+`--max-record-bytes` (default 3,000,000). The product is restricted to
+letters, digits, and a dash, so it cannot close the JSON string.
+
+### What Coinbase documents, and what this code does
+
+Level 2 is a public channel. The subscribe has no JWT. One channel per
+message. A client that does not subscribe within five seconds is
+disconnected. Heartbeats are a separate subscribe, with no `product_ids`,
+and Coinbase says most channels close after 60–90 seconds without updates,
+which is why the heartbeat subscribe is not optional. Received level2
+messages use channel `l2_data`. An event is `snapshot` or `update`. Each
+update is `side`, `price_level`, `new_quantity`, and `event_time`.
+`new_quantity` is the absolute size at that price. `"0"` removes the level.
+
+Those statements are the level2 reference and the channels page:
+
+- <https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/websocket/level2>
+- <https://docs.cdp.coinbase.com/coinbase-business/advanced-trade-apis/websocket/websocket-channels>
+- <https://docs.cdp.coinbase.com/coinbase-app/advanced-trade-apis/websocket/websocket-overview>
+
+The level2 schema enumerates `side` as `"bid"` or `"offer"`. The snapshot in
+`fixtures/coinbase/btc-usd-level2.llf3` matches that: 11,524 bids and 27,065
+offers. The parser also accepts `"ask"` as the same side.
+
+`sequence_num` is not described the same way on every page. The level2
+reference and the AsyncAPI schema say it is a per-connection counter, "use
+it to detect dropped or out-of-order messages":
+
+<https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/advanced-trade-asyncapi.json>
+
+The overview instead says sequence numbers "are increasing integer values
+for each product, with each new message being exactly one sequence number
+greater than the one before it," and that a number lower than the previous
+one "can be ignored." This code follows the schema. One counter covers
+`l2_data`, `heartbeats`, and `subscriptions` on that socket. A counter kept
+only on `l2_data` would call a heartbeat a gap. The first six records of the
+fixture are sequences 0, 1, 2, 3, 4, 5 and the channels `l2_data`,
+`l2_data`, `subscriptions`, `l2_data`, `l2_data`, `subscriptions`. Replay of
+the file reports zero gaps. The first accepted sequence is the baseline. In
+that capture the baseline was 0, not 1. A duplicate or a lower number is not
+applied, and the book stays live, which is the overview's "can be ignored."
+The counter resets only when the book thread observes a disconnect.
+Unsubscribe and subscribe do not reset it.
+
+The rate-limit pages disagree with each other. The Coinbase App page says
+WebSocket connections and unauthenticated messages are each limited to 8 per
+second per IP. The Coinbase Business page says 750 connections per second
+per IP and 8 unauthenticated messages per second per IP.
+
+- <https://docs.cdp.coinbase.com/coinbase-app/advanced-trade-apis/websocket/websocket-rate-limits>
+- <https://docs.cdp.coinbase.com/coinbase-business/advanced-trade-apis/websocket/websocket-rate-limits>
+
+The client sends a handful of messages and sleeps 150 ms between them, which
+is under the tighter message limit. It does not open more than one
+connection except to reconnect after a close.
+
+A second `subscribe` on an already-subscribed level2 channel is not
+documented by Coinbase as a way to obtain a snapshot. The recovery used
+here is `unsubscribe` and then `subscribe` on level2 only. Heartbeats stay
+on. That behavior was checked once, from this machine, on 2026-12-10, with
+`--probe --product BTC-USD`:
+
+```
+first_snapshot=1 snapshots_after_duplicate=0 snapshot_after_resubscribe=1 contiguous=1 messages=77 heartbeats=3 l2=69
+bid 48104.1 x 0.00000053  ask 48104.39 x 0.03118446
+duplicate subscribe added no snapshot; unsubscribe then subscribe did
+```
+
+The duplicate subscribe added no snapshot. Unsubscribe then subscribe did,
+and the sequence counter stayed contiguous across that resubscribe
+(`gaps=0` and `malformed=0` for the probe). That is one observation.
+
+### Feed path
+
+```mermaid
+flowchart LR
+  cb["Coinbase<br/>level2 + heartbeats"] --> ix["IX callback thread<br/>CLOCK_MONOTONIC at copy"]
+  ix --> ring["SPSC ring<br/>8192 frames"]
+  ring --> bookth["book thread<br/>simdjson DOM, then FeedController"]
+  bookth --> l2["L2Book<br/>two std::maps"]
+  bookth --> log["LLF3 log<br/>raw bytes + recv time"]
+  bookth --> resub["gap, malformed, or crossed:<br/>unsubscribe, then subscribe"]
+  resub --> cb
+  log --> replay["replayFeedLog<br/>same parser and controller"]
+```
+
+IXWebSocket 11.4.5 owns the TLS socket. simdjson 3.13.0 parses each frame
+with the DOM API. Ondemand was not used: it walks the buffer forward, and
+Coinbase does not promise field order. A frame is copied into a
+`padded_string` before parse. `parse(const char*, size)` reads past the
+buffer, and a log record is an exact size.
+
+`L2Book` is not the M1 order book. Level 2 has no order id and no FIFO, and
+a BTC-USD snapshot runs from pennies to six figures. A dense tick index of
+that span is mostly empty. The feed is hundreds of messages per second, not
+the matching engine's millions. Bids are a `std::map` with `std::greater`.
+Asks are an ascending map. Price and quantity are `int64` scaled by 1e8.
+More than eight non-zero fractional digits is a parse error. The argument
+is in [DESIGN.md](docs/DESIGN.md#market-data-book).
+
+The queue is `SpscRing<Frame, 8192>`. The callback is the only producer.
+The book thread is the only consumer. Indexes are cache-line aligned
+atomics. `tryPush` release-stores the write index after the slot write.
+`tryPop` acquire-loads it before reading the slot. The full/empty check is
+the acquire load in the other direction. `memory_order_seq_cst` is not
+used. The proof is written against those two functions in
+[DESIGN.md](docs/DESIGN.md#spsc-ring). A failed push frees the bytes and
+counts an overflow. It does not call `stop()` on the socket from the
+callback. The missing sequence is a gap, and the book is cleared.
+
+### When the book is wrong
+
+The book is live only after a snapshot that matches its own levels and is
+not crossed. A locked book (`best bid >= best ask`) is crossed.
+
+| Input | What happens |
+|---|---|
+| Sequence jumps, and the message is an update | Book cleared, one resubscribe, later updates ignored until a snapshot |
+| Sequence jumps, and the message is a snapshot | Gap counted, snapshot installed, no extra resubscribe |
+| Duplicate or older sequence | Not applied, book stays live |
+| Malformed JSON, bad decimal, or levels that do not match the last write | Book cleared, resubscribe |
+| Crossed snapshot or a crossed update | Book cleared, resubscribe |
+| Disconnect | Sequence reset, book cleared. The next connection's first message is a new baseline |
+
+`levelsMatch` requires that the last `new_quantity` for each price is the
+quantity in the book, and that the number of positive levels equals
+`bidLevels + askLevels`.
+
+The offline tests that lock this down, all of which passed under gcc debug,
+clang debug, ASan+UBSan, and TSan:
+
+- `DroppedMessageResyncsAndSnapshotRestores`: snapshot at seq 1, update at
+  2, update at 4. The book is empty, one resubscribe is requested, the
+  update at 5 is ignored, the snapshot at 6 restores qty 1.50 / 2.00 and
+  is not crossed.
+- `DuplicateAndReorderDoNotChangeTheBook`: a repeated seq 2 and an older
+  seq 1 leave the level at 1.25. Seq 3 then removes it.
+- `MalformedAndDisconnectRecover`: `{` clears the book. A disconnect clears
+  the sequence. A snapshot at seq 0 is applied.
+- `CrossedUpdateClearsTheBook` and `CrossedSnapshotIsRejected`: the book
+  does not stay crossed.
+- `SnapshotThatJumpsSequenceIsTheRecovery`: a snapshot at seq 4 after a
+  snapshot at seq 1 is applied, the gap is counted, and seq 5 applies.
+- `ReplayHashAndGap`: a clean log replays to a digest. A log that skips a
+  sequence does not.
+- `SpscRing.StressPreservesOrder`: 200,000 integers, capacity 1024, one
+  producer thread. TSan reported no race on that binary.
+
+### Binary log
+
+```
+'LLF3' | u32le version 1
+repeated: u32le nbytes | u64le recv_ns | payload
+```
+
+The book digest is SHA-256 of `B <price> <qty>\n` for each bid, then
+`A <price> <qty>\n` for each ask, using the scaled integers. Timestamps are
+not in the hash. Replay runs the bytes through `FeedParser` and
+`FeedController`. It fails if any envelope asks for a resubscribe or is a
+gap, a malformed frame, or a crossed book, or if the book is not live at
+the end.
+
+`fixtures/coinbase/btc-usd-level2.llf3` is a real BTC-USD capture from
+2026-12-10, cut on a record boundary at 4,500,000 bytes. The file is
+4,497,131 bytes and 44 records. The first record is the snapshot,
+4,228,579 bytes. Replay reports 1 snapshot, 39 updates, 2 heartbeats, 0
+gaps, and digest
+
+```
+9d2b82e203087cb19f91f6055f07f016c6e7cb42dc736726fabde1caefb0a969
+```
+
+A second replay produced the same digest. `FeedLog.RecordedCoinbaseFixtureReplays`
+checks that hex, which is also `fixtures/coinbase/btc-usd-level2.sha256`.
+CI replays this file. CI does not connect to Coinbase. The 900-second run
+did not record. Writing the snapshot is a disk write on the book thread,
+and that write would be inside the histogram.
+
+### Wire-to-book
+
+The clock is `CLOCK_MONOTONIC`. Wire time is the book-thread return from
+`FeedController::onEnvelope` minus the timestamp taken at the start of the
+copy out of the IX buffer. Queue time is dequeue minus the timestamp after
+`memcpy`. Parse is the JSON parse. Apply is the controller. The three parts
+do not add up to wire. The rest is the copy and the time until the push
+succeeds. Snapshots are a separate histogram. Heartbeats are not book
+updates. A percentile is the inclusive upper edge of an HDR bucket, the
+same recorder as M2. p100 is the exact maximum.
+
+One run, `--duration 900`, product `BTC-USD`, no `--record`. The process
+wall clock was 2026-12-10T14:51:27Z to 2026-12-10T15:07:34Z. The binary was
+Clang 18.1.3 `-O3 -DNDEBUG`. The machine is the same KVM guest as M2: Intel
+Xeon family 6 model 207, 4 vCPU, KVM, L1d 48 KiB × 4, L1i 32 KiB × 4, L2
+2 MiB × 4, L3 320 MiB, kernel 6.18.67+. Threads were not pinned. The main
+thread printed the top of book. That print is not inside the histogram.
+
+The path is public internet from this cloud VM to
+`advanced-trade-ws.coinbase.com`, which resolved to `104.18.35.15`. A GET
+of that host immediately before the run took 2.2 ms to DNS, 2.4 ms to TCP
+connect, and 20.1 ms to finish TLS. Those times are the network. They are
+not in the table. There is no kernel bypass and no colo. There is still no
+PMU, so there is no cache-miss split and no flamegraph.
+
+The run applied 15,838 updates and one snapshot. It counted 16,659 messages,
+818 heartbeats, and 102 frames that were neither. `last_seq` was 16,658.
+Message count equals `last_seq + 1`, which is what a counter that started at
+0 and never skipped looks like. Gaps 0, resyncs 0, malformed 0, duplicates
+0, reorders 0, crossed 0, disconnects 0, overflows 0, reconnects 0. The book
+was live at the end: bid 47575.19, ask 47575.2, 11,338 bid levels, 27,050
+ask levels. The largest frame was the snapshot, 4,265,456 bytes. Its
+wire time was 21.6 ms (exact max 21,604,828 ns; the bucket upper edge
+reported for that single sample is 21,626,879 ns).
+
+| Stage | Samples | p50 | p99 | p99.9 | max |
+|---|---:|---:|---:|---:|---:|
+| Wire, updates | 15,838 | 19,583 ns | 76,799 ns | 142,335 ns | 20,231,242 ns |
+| Queue | 15,838 | 995 ns | 8,447 ns | 43,519 ns | 20,214,124 ns |
+| Parse | 15,838 | 8,767 ns | 31,999 ns | 49,407 ns | 91,243 ns |
+| Apply | 15,838 | 9,023 ns | 39,423 ns | 59,647 ns | 109,940 ns |
+| Wire, snapshot | 1 | 21,626,879 ns | 21,626,879 ns | 21,626,879 ns | 21,604,828 ns |
+
+At the median, queue + parse + apply is 18.8 µs and wire is 19.6 µs. The
+rest is the copy. The update maximum, 20.2 ms, is the queue: those frames
+sat in the ring while the snapshot was parsed and inserted. p99 does not
+include that stall. p99.9 on this guest is the noisy part, as it was in M2.
+A percentile is a bucket upper edge and can sit above the exact maximum.
+The snapshot row does.
+
+![Wire-to-book CDF, 15,838 updates](docs/charts/m3-wire-cdf.svg)
+
+![p50 and p99 by stage](docs/charts/m3-breakdown.svg)
+
+CSV:
+[`bench-results/m3-latency.csv`](bench-results/m3-latency.csv) and
+[`bench-results/m3-latency.csv.cdf.csv`](bench-results/m3-latency.csv.cdf.csv).
+`scripts/m3_measure.sh` repeats the capture. It needs the network and takes
+fifteen minutes. CI does not run it.
 
 ## Results
 
@@ -413,16 +684,14 @@ windows (`LEDGERLINE_FLASH1_TICKS=2000000` for the wide one) and the normal
 audit. `SEEDS=N` adds an N-seed `validate_seeds.py` sample. The harness is not
 vendored.
 
-### What M3 should do
+### What M3 measured, and what it did not
 
 Not a faster book. The open-loop cliff and the harness transport are already
 visible, and exporting `engine_on_batch` would measure a different question.
-M3 is the live path: Coinbase Advanced Trade level 2, with sequence-gap
-detection and snapshot resync; the lock-free SPSC from the network thread to
-the book thread, with the memory-order argument written against the code
-rather than the sketch in DESIGN.md; a binary event log; and wire-to-book
-latency on the same intended-send-time definition. The 33 ns mean is the book
-alone. It is not a wire-to-book number.
+The 33 ns mean is the book alone. The live feed's clock is different: it
+starts when this process copies a websocket message, not at an
+intended-send time, and not at the exchange. That number is in
+[Live feed](#live-feed). It is not a strategy result.
 
 ## Roadmap
 
@@ -430,8 +699,8 @@ alone. It is not a wire-to-book number.
 |---|---|---|
 | M1 | Book, reference book, differential fuzz, replay, CI, harness adapter | this tree |
 | M2 | Harness conformance for the runs in Results, open-loop p50/p99/p99.9, fast vs `std::map`, charts | this tree |
-| M3 | Coinbase Advanced Trade WebSocket level2: sequence gaps, snapshot resync, book validation. Lock-free SPSC from the network thread to the book thread, with the memory-order argument in [DESIGN.md](docs/DESIGN.md#m3-the-spsc-argument-this-file-does-not-yet-prove). Binary event log. Wire-to-book latency | not started |
-| M4 | Deterministic replay of that log, backtest of an order-book-imbalance strategy with fees and a latency model. A small in-process ML signal is the stretch and the first thing to cut | not started |
+| M3 | Coinbase Advanced Trade level2, gap resync, L2 book, SPSC ring ([DESIGN.md](docs/DESIGN.md#spsc-ring)), binary log, wire-to-book on one 900-second BTC-USD run | this tree |
+| M4 | Deterministic replay of that log into a backtest of an order-book-imbalance strategy, with fees and a latency model. A small in-process ML signal is the stretch and the first thing to cut | not started |
 | M5 | gRPC order gateway, Docker, charts in this README. A FIX 4.2 subset is the stretch | not started |
 
 ## Limitations
@@ -463,6 +732,18 @@ alone. It is not a wire-to-book number.
   Cycles are `rdtsc`.
 - These numbers are not comparable to the survey's Graviton 4 table beyond
   the order of magnitude already stated.
+- The feed is one product, public market data, no accounts, and no orders.
+- Wire-to-book starts inside this process, after the kernel has delivered a
+  message IX has already assembled. It is not a colo figure and it is not
+  a trading result.
+- The two Coinbase rate-limit pages do not agree, and the sequence-number
+  prose does not agree with the AsyncAPI schema. The code follows the
+  schema and the tighter send spacing. Both pages are linked above.
+- The committed capture is a short prefix of one connection, not the
+  900-second run. A log that contains a gap does not replay as success.
+- p99.9 and the maximum on this KVM guest move around. The feed histogram
+  uses the same bucket edges as the M2 recorder, so a percentile can sit
+  above the exact maximum.
 
 ## License
 
