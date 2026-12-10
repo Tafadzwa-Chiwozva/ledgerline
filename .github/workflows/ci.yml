@@ -1,0 +1,84 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  gcc:
+    name: gcc debug
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install packages
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++
+      - name: Configure
+        run: cmake --preset gcc-debug -DLEDGERLINE_BUILD_BENCH=OFF -DLEDGERLINE_BUILD_FUZZ=OFF
+      - name: Build
+        run: cmake --build --preset gcc-debug
+      - name: Test
+        run: ctest --preset gcc-debug
+
+  clang:
+    name: clang debug
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install packages
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++ g++-14 clang
+      - name: Configure
+        run: cmake --preset clang-debug -DLEDGERLINE_BUILD_BENCH=OFF -DLEDGERLINE_BUILD_FUZZ=OFF
+      - name: Build
+        run: cmake --build --preset clang-debug
+      - name: Test
+        run: ctest --preset clang-debug
+
+  sanitizers:
+    name: asan ubsan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ g++-14 clang
+          ver=$(clang++ -dumpversion | cut -d. -f1)
+          sudo apt-get install -y "libclang-rt-${ver}-dev"
+      - name: Configure
+        run: cmake --preset asan -DLEDGERLINE_ENABLE_UBSAN=ON -DLEDGERLINE_BUILD_BENCH=OFF -DLEDGERLINE_BUILD_FUZZ=OFF
+      - name: Build
+        run: cmake --build --preset asan
+      - name: Test
+        run: ctest --preset asan
+
+  fuzz:
+    name: libfuzzer
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ g++-14 clang
+          ver=$(clang++ -dumpversion | cut -d. -f1)
+          sudo apt-get install -y "libclang-rt-${ver}-dev"
+      - name: Configure
+        run: cmake --preset fuzz -DLEDGERLINE_BUILD_TESTS=OFF -DLEDGERLINE_BUILD_BENCH=OFF -DLEDGERLINE_BUILD_TOOLS=OFF -DLEDGERLINE_BUILD_ADAPTER=OFF
+      - name: Build
+        run: cmake --build --preset fuzz --target ledgerline_fuzz
+      - name: Fuzz
+        run: ./build/fuzz/fuzz/ledgerline_fuzz -runs=10000 -max_len=256
+
+  release:
+    name: clang release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install packages
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++ g++-14 clang
+      - name: Configure
+        run: cmake --preset clang-release -DLEDGERLINE_BUILD_FUZZ=OFF
+      - name: Build
+        run: cmake --build --preset clang-release
+      - name: Test
+        run: ctest --preset clang-release

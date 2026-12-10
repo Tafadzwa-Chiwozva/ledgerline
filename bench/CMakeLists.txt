@@ -1,0 +1,2 @@
+add_executable(ledgerline_bench book_bench.cpp)
+target_link_libraries(ledgerline_bench PRIVATE ledgerline_core benchmark::benchmark)
