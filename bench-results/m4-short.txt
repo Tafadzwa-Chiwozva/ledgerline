@@ -1,0 +1,37 @@
+signal obi
+take_milli 600
+make_milli 300
+split_ns 6042141271219
+train_pnl_atoms -4263492
+train_pnl_quote -0.04263492
+capture_first_ns 6041240197492
+capture_last_ns 6043042344947
+capture_live_events 44
+median_gap_ns 48770946
+train_grid 50 -8583967
+train_grid 100 -8583967
+train_grid 200 -8583967
+train_grid 400 -8583967
+train_grid 600 -4263492
+latency_ns 10000000
+maker_bps 50 taker_bps 90
+oos
+  ok 1
+  pnl_atoms -21444459
+  pnl_quote -0.21444459
+  fees_atoms 21598809
+  fees_quote 0.21598809
+  turnover_atoms 2399867500
+  turnover_quote 23.998675
+  fills 5 maker 0 taker 5
+  closes 2 wins 0
+  end_base 0
+  end_mid 47990.395
+  gaps 0
+  records 44
+  window_events 20
+  first_ns 6041240197492 last_ns 6043042344947
+  second_samples 1
+  second_mean_atoms 0
+  second_std_atoms 0
+  digest 1ff251ccec0541735e16bfae0b6962ba94eabe47b90813ee9e3e18adfc88f875

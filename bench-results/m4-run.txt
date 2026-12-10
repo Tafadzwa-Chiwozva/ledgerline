@@ -1,0 +1,67 @@
+signal obi
+take_milli 600
+make_milli 300
+split_ns 8491027135459
+train_pnl_atoms -332278093
+train_pnl_quote -3.32278093
+capture_first_ns 8401127063601
+capture_last_ns 8580927207317
+capture_live_events 3459
+median_gap_ns 49883276
+train_grid 50 -592026134
+train_grid 100 -592026134
+train_grid 200 -515165300
+train_grid 400 -447012971
+train_grid 600 -332278093
+latency_ns 10000000
+maker_bps 50 taker_bps 90
+oos
+  ok 1
+  pnl_atoms -394486025
+  pnl_quote -3.94486025
+  fees_atoms 395143575
+  fees_quote 3.95143575
+  turnover_atoms 44115649900
+  turnover_quote 441.156499
+  fills 93 maker 1 taker 92
+  closes 46 wins 0
+  end_base 0
+  end_mid 47449.995
+  gaps 0
+  records 3459
+  window_events 1707
+  first_ns 8401127063601 last_ns 8580927207317
+  second_samples 89
+  second_mean_atoms -4.33671e+06
+  second_std_atoms 5.97979e+06
+  second_mean_over_std -0.725227
+  second_t -6.84178
+  digest f515c52a36205467b4de73014796355fc8609d4b58b02f0c04bd39755975640e
+sweep 0 pnl_atoms -394290007 fills 93
+sweep 20000 pnl_atoms -394486025 fills 93
+sweep 1000000 pnl_atoms -394486025 fills 93
+sweep 10000000 pnl_atoms -394486025 fills 93
+sweep 100000000 pnl_atoms -343387996 fills 81
+sweep 1000000000 pnl_atoms -174951781 fills 41
+logistic_oos
+  ok 1
+  pnl_atoms -507521380
+  pnl_quote -5.0752138
+  fees_atoms 508043030
+  fees_quote 5.0804303
+  turnover_atoms 56449219600
+  turnover_quote 564.492196
+  fills 119 maker 0 taker 119
+  closes 59 wins 0
+  end_base 0
+  end_mid 47449.995
+  gaps 0
+  records 3459
+  window_events 1707
+  first_ns 8401127063601 last_ns 8580927207317
+  second_samples 89
+  second_mean_atoms -5.60677e+06
+  second_std_atoms 7.40223e+06
+  second_mean_over_std -0.757443
+  second_t -7.1457
+  digest 24589797bc85a211e71aaefba7bf0f41231a0313a4faaf78189b131397586bb1
