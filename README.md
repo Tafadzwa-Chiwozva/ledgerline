@@ -1,15 +1,119 @@
 # Ledgerline
 
-A C++20 limit order book and matching engine. One symbol, one thread, price-time
-priority, fixed-point prices, and a hot path that does not allocate. M1 is the
-book and the evidence that it is the book you think it is. M2 is the measurement:
-the flash1 harness, an open-loop latency sweep, and the same driver on the
-`std::map` book. M3 is the live path: a Coinbase Advanced Trade level2 feed,
-a lock-free queue into an L2 book, and a binary log that replays offline.
-A backtester and a gateway are not in this tree.
+A C++20 limit order book. One symbol, one writer, price-time priority,
+fixed-point prices, a hot path that does not allocate. In front of it: a
+public Coinbase level2 feed, a fee-aware backtest, and a gRPC gateway whose
+round trip is measured separately from the book.
 
-This is a portfolio project. The interesting part is not that an order book can
-match a buy and a sell. It is that most public ones do not match each other.
+The book matches an independent oracle on the runs that were actually
+executed. The imbalance strategy, on the held-out half of a 28-minute
+BTC-USD recording, loses money at every published Coinbase spot fee tier.
+It is positive only with the fees removed, and then by nine cents. The
+gateway's median localhost round trip is 39 microseconds. Its 99th
+percentile is 3.8 milliseconds. That is not the book's 74 nanoseconds.
+
+## Headline numbers
+
+Measured here, on a 4-vCPU KVM guest (Intel Xeon family 6 model 207,
+Clang 18.1.3). Each row is a different experiment. The
+[limitations](#limitations) say what was not measured.
+
+| | Result |
+|---|---|
+| Book vs oracle | Seed 23, five scenarios, 10/10 PASS and VALID. Normal audit 192/192. A 200-seed sample of the 10,000-seed pool, 200/200. |
+| Harness throughput | Worst-case median 7.76M msgs/s (tight window) and 7.71M (wide). Clang `-O3 -march=native`. Ten repeats. |
+| Open-loop book | At 2M offered, fast path p50 74 ns, p99 162 ns. 399,500 samples. This is the book, not the gateway. |
+| Live BTC-USD, 900 s | 16,659 messages, 0 gaps. Wire-to-book on 15,838 updates: p50 19.6 µs, p99 76.8 µs, p99.9 142 µs. |
+| Held-out imbalance | 1,678.8 s log, 0 gaps. Intro tier **−$9.45280600**. VIP 8 **−$1.12223006**. Zero fees **+$0.08993050**. |
+| Gateway, localhost | 100,000 submits and 100,000 cancels, 0 failures, one RPC in flight. p50 39 µs, p99 3.83 ms, p99.9 3.96 ms. 1,966 rpc/s. |
+
+![Held-out PnL against the published Coinbase spot fee ladder](docs/charts/m5-fee-breakeven.svg)
+
+The other charts are the [open-loop sweep](docs/charts/latency_vs_load.svg),
+the [wire-to-book CDF](docs/charts/m3-wire-cdf.svg), and the
+[shorter backtest's delay sweep](docs/charts/m4-latency-sweep.svg).
+
+## Reproduce
+
+Release build, then one command. The demo replays `examples/demo.txt`
+through the book and runs the short public level2 log through the
+backtester. It does not open a socket.
+
+```sh
+cmake --preset clang-release -DLEDGERLINE_BUILD_FUZZ=OFF -DLEDGERLINE_BUILD_BENCH=OFF
+cmake --build --preset clang-release
+./scripts/demo.sh
+```
+
+`./scripts/demo.sh --live` also subscribes to public BTC-USD for 30 seconds.
+
+```sh
+docker build -t ledgerline:m5 .
+docker run --rm --entrypoint /opt/ledgerline/demo.sh ledgerline:m5
+docker run --rm -p 50051:50051 ledgerline:m5
+```
+
+The last command is the gateway on `0.0.0.0:50051`. Compose is
+`docker-compose.yml` (`gateway`, and the `demo` / `live` profiles).
+CI builds the image and runs the demo. It does not call Coinbase.
+
+The 28-minute fee sweep, which does not retune on the held-out half:
+
+```sh
+./build/clang-release/tools/ledgerline-backtest \
+  --replay fixtures/coinbase/btc-usd-long.llf3 \
+  --product BTC-USD --latency-ns 10000000 --qty 0.0001 --levels 1 \
+  --maker-bps 50 --taker-bps 90 \
+  --fee-sweep bench-results/m5-fee-sweep.csv
+python3 scripts/m5_charts.py
+```
+
+## Architecture
+
+```mermaid
+flowchart LR
+  grpc["gRPC handlers"] --> inbox["mutex inbox"]
+  inbox --> ingress["ingress thread<br/>sole SPSC producer"]
+  ingress --> ring["SPSC ring"]
+  ring --> engine["engine thread<br/>sole book writer"]
+  engine --> book["OrderBook"]
+  engine --> reports["unary reply and<br/>one market-data stream"]
+  coinbase["Coinbase level2"] --> log["LLF3 log"]
+  log --> backtest["backtest<br/>train, then freeze"]
+  book --> sha["canonical SHA-256"]
+```
+
+Handlers do not touch the book. The ring from the feed work is
+single-producer, and a gRPC server is not, so the mutex is only the fan-in.
+The engine thread is the only caller of `add`, `cancel`, `modify`, and
+`visit`. The design note is [docs/DESIGN.md](docs/DESIGN.md#gateway).
+
+```mermaid
+flowchart TB
+  cli["ledgerline-replay"] --> book["OrderBook"]
+  abi["flash1 C ABI<br/>libledgerline_flash1.so"] --> book
+  book --> idx["uint32 tick index<br/>0 = empty"]
+  book --> bits["hierarchical occupancy bitmap"]
+  idx --> slab["level slab<br/>only occupied prices"]
+  slab --> fifo["intrusive FIFO per level"]
+  fifo --> pool["order pool + id index"]
+  book --> sink["noexcept event sink"]
+  sink --> sha["canonical SHA-256"]
+  ref["ReferenceBook<br/>std::map + std::list"] -. "same events, same state" .-> book
+```
+
+A limit order that rests is one slot from a preallocated pool, linked at the
+tail of a level. The level is a slab slot, found through a 4-byte-per-tick
+index, not a 64-byte object per tick. Best bid and best ask are cached. When
+the touch level empties, the bitmap finds the next occupied tick without
+scanning the window. Cancel is an unlink. A same-price size decrease edits the
+quantity in place and keeps queue position. A price change or a size increase
+unlinks and reinserts at the tail, then matches if the new price crosses.
+`replace()` always reinserts. That is the harness rule, and it is a separate
+function so the native rule stays intact.
+
+The design write-up, including the cache tradeoff and the conservation
+identity, is [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Why this is worth reading
 
@@ -39,53 +143,25 @@ What this tree actually measured is in [Results](#results).
 ## Layout
 
 ```
-include/ledgerline/    book, reference book, replay, SHA-256, L2 book, SPSC ring
-src/                   order-file replay, feed parse, feed log, backtest, Coinbase session
+include/ledgerline/    book, reference book, replay, SHA-256, L2 book, SPSC ring, gateway
+src/                   replay, feed, backtest, Coinbase session, gateway
+proto/ledgerline.proto submit, cancel, modify, snapshot, stream
 adapters/flash1/       C ABI for the survey harness
-tests/                 unit, differential, allocation, adapter, feed, backtest, SPSC
+tests/                 unit, differential, allocation, adapter, feed, backtest, gateway
 fuzz/                  libFuzzer over the same differential check
 bench/                 closed-loop Google Benchmark (not the latency claim)
+tools/ledgerline-gateway   gRPC server
+tools/ledgerline-load      sequential localhost round trip
 tools/ledgerline-replay
-tools/ledgerline-feed  live top of book, record, probe, offline replay
-tools/ledgerline-backtest  replay a feed log into the imbalance backtest
-tools/open_loop.cpp    open-loop latency and the rdtsc service loop
-scripts/m2_measure.sh  rebuilds the M2 numbers, CSVs, and charts
-scripts/m3_measure.sh  reruns the live BTC-USD capture and redraws the feed charts
-scripts/m4_measure.sh  replays the committed logs and redraws the latency chart
-fixtures/coinbase/     BTC-USD captures, the book digest, and the backtest digests
-bench-results/         the CSVs those charts were drawn from
-docs/charts/           SVG for the M2 sweep, the M3 feed, and the M4 sweep
+tools/ledgerline-feed      live top of book, record, probe, offline replay
+tools/ledgerline-backtest  imbalance backtest and the fee sweep
+Dockerfile             multi-stage image, gateway as the default command
+scripts/demo.sh        replay, then the short backtest, optional live feed
+fixtures/coinbase/     BTC-USD captures, book digests, backtest digests
+bench-results/         the CSVs the charts were drawn from
+docs/charts/           open-loop, feed, delay sweep, fee break-even
 docs/DESIGN.md
 ```
-
-## Architecture
-
-```mermaid
-flowchart TB
-  cli["ledgerline-replay"] --> book["OrderBook"]
-  abi["flash1 C ABI<br/>libledgerline_flash1.so"] --> book
-  book --> idx["uint32 tick index<br/>0 = empty"]
-  book --> bits["hierarchical occupancy bitmap"]
-  idx --> slab["level slab<br/>only occupied prices"]
-  slab --> fifo["intrusive FIFO per level"]
-  fifo --> pool["order pool + id index"]
-  book --> sink["noexcept event sink"]
-  sink --> sha["canonical SHA-256"]
-  ref["ReferenceBook<br/>std::map + std::list"] -. "same events, same state" .-> book
-```
-
-A limit order that rests is one slot from a preallocated pool, linked at the
-tail of a level. The level is a slab slot, found through a 4-byte-per-tick
-index, not a 64-byte object per tick. Best bid and best ask are cached. When
-the touch level empties, the bitmap finds the next occupied tick without
-scanning the window. Cancel is an unlink. A same-price size decrease edits the
-quantity in place and keeps queue position. A price change or a size increase
-unlinks and reinserts at the tail, then matches if the new price crosses.
-`replace()` always reinserts. That is the harness rule, and it is a separate
-function so the native rule stays intact.
-
-The design write-up, including the cache tradeoff and the conservation
-identity, is [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Correctness
 
@@ -153,7 +229,10 @@ ctest --preset clang-release
 Other presets: `gcc-debug`, `clang-debug`, `asan`, `ubsan`, `tsan`, `fuzz`. The
 fuzz preset needs Clang. TSan is not combined with ASan. The allocation test
 replaces `operator new`, which TSan's runtime also defines, so that one
-binary is not linked in the TSan build. A short fuzz run:
+binary is not linked in the TSan build. The gRPC test is also left out of
+TSan: Ubuntu's gRPC 1.51 races inside libgrpc and abseil when a server
+starts. The gateway engine tests still run under TSan, and they do not
+link that library. A short fuzz run:
 
 ```sh
 cmake --preset fuzz -DLEDGERLINE_BUILD_TESTS=OFF -DLEDGERLINE_BUILD_BENCH=OFF
@@ -161,11 +240,19 @@ cmake --build --preset fuzz --target ledgerline_fuzz
 ./build/fuzz/fuzz/ledgerline_fuzz -runs=10000 -max_len=256
 ```
 
+The gateway is built when tests or tools are on. It uses the system
+gRPC (`grpc++` 1.51 and protobuf 3.21 on Ubuntu 24.04). The fuzz preset
+turns tests and tools off, so that job does not look up gRPC and does not
+fetch the feed libraries.
+
 CI (`.github/workflows/ci.yml`) builds with gcc and clang, runs the tests,
 runs ASan+UBSan, runs TSan (including the SPSC stress test), runs those
-10,000 fuzz inputs, and builds the release tools. None of those jobs open a
-socket. The live capture is `scripts/m3_measure.sh`, and it is not CI.
-`scripts/m4_measure.sh` only replays logs that are already in the tree.
+10,000 fuzz inputs, builds the release tools, and builds the Docker image.
+The image job runs the replay and the short backtest. None of those jobs
+open a socket to Coinbase. The live capture is `scripts/m5_record.sh`, and
+it is not CI. `scripts/m4_measure.sh` and `scripts/m5_measure.sh` replay
+logs that are already in the tree, and the measure script also runs the
+localhost load generator.
 
 ## Replay
 
@@ -861,6 +948,106 @@ those were searched. The fit is `double`, so this figure is the Clang
 move the weights. Inference is in the C++ binary. Python draws the chart
 and does not run at replay time.
 
+## Gateway
+
+`ledgerline-gateway` listens for submit, cancel, modify, a book snapshot,
+and one market-data stream. Prices are integer ticks. The default book is
+`minPrice` 0, 100,000 ticks, 65,536 orders, order ids up to 2,000,000.
+The load generator sends a GTC buy at tick 100 for quantity 1, then cancels
+it, one pair at a time.
+
+The measurement is Clang 18.1.3 `-O3 -DNDEBUG`, not `-march=native`,
+`CLOCK_MONOTONIC`, on the same guest as the other rows. `sched_setaffinity`
+succeeded: ingress on cpu 0, the engine on cpu 1, the client on cpu 2.
+The gRPC threads were not pinned. Warmup was 2,000 pairs on order id 1.
+The timed run is 100,000 pairs, ids 1001 through 101000, zero failures,
+one RPC in flight. Elapsed 101.715095571 s, which is 1,966.28 rpc/s over
+the submits and the cancels together. The average RPC is therefore about
+509 µs even though the median is 39 µs. The tail is the difference.
+Percentiles are bucket upper edges of the same histogram the open-loop
+table uses, so they do not understate a sample.
+
+| Call | Samples | p50 | p99 | p99.9 | Max |
+|---|---:|---:|---:|---:|---:|
+| Submit | 100,000 | 38,911 ns | 3,833,855 ns | 3,964,927 ns | 6,597,354 ns |
+| Cancel | 100,000 | 38,911 ns | 3,833,855 ns | 3,964,927 ns | 6,810,824 ns |
+
+That table is not the open-loop book. The 74 ns figure does not include
+protobuf, the inbox, the ring, or the reply. FIX 4.2 is not implemented.
+
+## Fee break-even
+
+The log is `fixtures/coinbase/btc-usd-long.llf3`, 89,998,683 bytes,
+SHA-256 `54cb2a87d7f52ba399ac1a5362b6fbeb881bd935dd8672006b50df73bd12e946`.
+Recording started 2026-12-10T21:07:22Z. The writer stopped at a
+90,000,000-byte cap so the file would stay under the 100MB GitHub limit.
+The committed bytes span 1,678.799826 seconds of receive time, 27.98
+minutes, from one connection. Replay reports `ok=1 live=1 gaps=0`,
+one snapshot, 32,125 updates, 1,679 heartbeats, book digest
+`fbbff713f8a7e0eb6b2fd37b38aa3b1cf42fcb0a2fdda2d6e34ac65a3c98d065`.
+Sequence numbers run 0 through 33,806 with no hole. Median gap between
+live records is 49.681377 ms. A first attempt the same day, with no
+websocket ping, stopped receiving at 1,176.257633 seconds while the TCP
+session was still established and the receive queue was empty. That file
+is not in the tree. This one sends a websocket ping every 15 seconds.
+
+The threshold is chosen once, on the train half, at the Intro tier
+(50 bp maker, 90 bp taker). Every grid point lost money. 0.200 / 0.100
+lost the least, −$9.45530433, so that pair is frozen. It is not refit
+per fee and it is not refit on the held-out half. The held-out window is
+the second 839.399913 seconds, 16,887 live records, latency 10 ms, clip
+0.0001 BTC. The account rules are the ones in the backtest section.
+
+Held-out at Intro: pnl **−$9.45280600**, fees $9.43872850, turnover
+$1,052.943486, 223 fills (2 maker, 221 taker), 111 closes, 0 wins, flat
+at the end, mid 47478.575. Digest
+`720be8793195a5f868ca388c40cfe029f46425301b6c0ce24ea10d7f046e3b6f`
+in `fixtures/coinbase/btc-usd-long.backtest.sha256`. Adding the fees back
+to the pnl leaves −$0.01407750, so this fill set loses a little before
+fees as well.
+
+The sweep charges parts per million because 0.0250% and 0.0225% are not
+an integer number of basis points. 0.5000% is 5,000 ppm. 1 bp is 100 ppm.
+The fee is `ceil(notional * ppm / 1,000,000)`. For the Intro row that
+matches the basis-point fee, and the pnl matches the digest run above.
+The digest bytes differ because the ppm run records `maker_ppm` and
+`taker_ppm`. A buy that does not fit cash plus fee is killed, so cheaper
+tiers get more fills. The rows are re-simulated. They are not scaled off
+the Intro result.
+
+Rates are the spot columns on
+[coinbase.com/advanced-vip](https://www.coinbase.com/advanced-vip), fetched 2026-12-10.
+The Intro row matches the US entry rate in the 16 September 2026 post,
+[We're lowering fees for many active traders](https://www.coinbase.com/blog/were-lowering-fees-for-many-active-traders-on-coinbase-advanced):
+US 0.50% maker and 0.90% taker. The page says rates vary by market and
+that Advanced tiers start at $10,000 of volume. The VIP page's table is
+not labeled as a US-only schedule, so this sweep treats it as the spot
+schedule that was published there. The zero row is not a published tier.
+
+| Tier | Maker | Taker | Held-out pnl | Fees | Fills |
+|---|---:|---:|---:|---:|---:|
+| Intro | 0.5000% | 0.9000% | −9.45280600 | 9.43872850 | 223 |
+| Advanced 1 | 0.3500% | 0.7500% | −9.49661982 | 9.48794732 | 269 |
+| Advanced 2 | 0.1500% | 0.3000% | −9.43861758 | 9.46909508 | 669 |
+| Advanced 3 | 0.1000% | 0.1500% | −7.15184146 | 7.21175446 | 1,018 |
+| VIP 1 | 0.0600% | 0.1000% | −5.42628420 | 5.50733220 | 1,166 |
+| VIP 2 | 0.0400% | 0.0600% | −3.55411019 | 3.64404069 | 1,285 |
+| VIP 3 | 0.0100% | 0.0500% | −2.94235416 | 3.03228466 | 1,285 |
+| VIP 4 | 0 | 0.0400% | −2.33438448 | 2.42431498 | 1,285 |
+| VIP 5 | 0 | 0.0300% | −1.72830776 | 1.81823826 | 1,285 |
+| VIP 6 | 0 | 0.0250% | −1.42526853 | 1.51519903 | 1,285 |
+| VIP 7 | 0 | 0.0225% | −1.27374958 | 1.36368008 | 1,285 |
+| VIP 8 | 0 | 0.0200% | −1.12223006 | 1.21216056 | 1,285 |
+| Zero, not a tier | 0 | 0 | +0.08993050 | 0 | 1,285 |
+
+From VIP 2 through zero the fill count, the close count (642), and the
+turnover ($6,079.700101) do not move. Wins go from 1 at VIP 2 to 9 at
+VIP 8 to 218 at zero, which is the fee deciding whether a close counts
+as a win. The pnl is still negative at VIP 8. It turns positive only at
+zero fees, by $0.08993050. No published tier in this table breaks even.
+The sign change is between VIP 8 and a fee of zero. There is no
+interpolated rate.
+
 ## Roadmap
 
 | | What | Status |
@@ -869,7 +1056,7 @@ and does not run at replay time.
 | M2 | Harness conformance for the runs in Results, open-loop p50/p99/p99.9, fast vs `std::map`, charts | this tree |
 | M3 | Coinbase Advanced Trade level2, gap resync, L2 book, SPSC ring ([DESIGN.md](docs/DESIGN.md#spsc-ring)), binary log, wire-to-book on one 900-second BTC-USD run | this tree |
 | M4 | Deterministic replay of the level2 log into an imbalance backtest, with Intro-tier fees, a delay, and a last-in-queue fill rule. The logistic comparison is in the same section and lost more | this tree |
-| M5 | gRPC order gateway, Docker, charts in this README. A FIX 4.2 subset is the stretch | not started |
+| M5 | gRPC gateway, measured localhost round trip, Docker image, 1,678.8 s BTC-USD log, fee sweep through the published spot tiers. FIX 4.2 was not built | this tree |
 
 ## Limitations
 
@@ -924,7 +1111,20 @@ and does not run at replay time.
   land on the same next record. The flat part of the latency chart is
   that fact.
 - The logistic number is `double` gradient descent in the Clang `-O3`
-  binary. It is not the locked digest.
+  binary. It is not the locked digest. It was not refit on the 28-minute log.
+- No PMU. The guest is KVM. `sched_setaffinity` succeeded for the gateway
+  ingress, engine, and load client, and the vCPUs are still not pinned to
+  host cores.
+- The gateway numbers are one sequential run of 100,000 submit/cancel
+  pairs. p50 is 39 µs and p99 is 3.8 ms on that run. They are not the
+  open-loop book, and they are not a colocated trading round trip.
+- The public Coinbase socket is not colocated. A receive-only connection
+  went silent at 19.6 minutes. The committed log is the later run, with a
+  15-second websocket ping, cut at 90,000,000 bytes (1,678.8 s, 0 gaps).
+- The held-out imbalance book loses money at every published spot tier in
+  the table above, including VIP 8. It makes $0.08993050 at zero fees.
+  That is one afternoon of BTC-USD, one frozen threshold, one clip.
+- FIX 4.2 is not in the tree.
 
 ## License
 

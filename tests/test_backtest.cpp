@@ -63,6 +63,11 @@ TEST(BacktestFees, CeilAwayFromZero) {
     EXPECT_EQ(ledgerline::feeAtoms(0, 90), 0);
     EXPECT_EQ(ledgerline::feeAtoms(1'000'000, 50), 5000);
     EXPECT_EQ(ledgerline::feeAtoms(-1, 90), 0);
+    EXPECT_EQ(ledgerline::feeAtomsPpm(1'010'000, 9000), 9090);
+    EXPECT_EQ(ledgerline::feeAtomsPpm(1, 9000), ledgerline::feeAtoms(1, 90));
+    EXPECT_EQ(ledgerline::feeAtomsPpm(1'000'000, 225), 225);
+    EXPECT_EQ(ledgerline::feeAtomsPpm(1, 225), 1);
+    EXPECT_EQ(ledgerline::feeAtomsPpm(3, 0), 0);
 }
 
 TEST(BacktestFees, TakerBuyLosesTheHalfSpreadAndTheFee) {

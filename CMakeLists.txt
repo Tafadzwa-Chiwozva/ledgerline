@@ -133,6 +133,46 @@ if(LEDGERLINE_BUILD_TESTS OR LEDGERLINE_BUILD_TOOLS)
     )
     find_package(Threads REQUIRED)
     target_link_libraries(ledgerline_feed_live PUBLIC ledgerline_feed PRIVATE ixwebsocket Threads::Threads)
+
+    # gRPC order gateway. The fuzzer leaves tests and tools off, so it does
+    # not need these packages. Generated protobuf is compiled with warnings
+    # off; our own gateway translation unit is not.
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(GRPCXX REQUIRED IMPORTED_TARGET grpc++)
+    pkg_check_modules(PROTOBUF REQUIRED IMPORTED_TARGET protobuf)
+    find_program(PROTOC protoc REQUIRED)
+    find_program(GRPC_CPP_PLUGIN grpc_cpp_plugin REQUIRED)
+    set(LEDGERLINE_GEN_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
+    set(LEDGERLINE_PB_CC ${LEDGERLINE_GEN_DIR}/ledgerline.pb.cc)
+    set(LEDGERLINE_PB_H ${LEDGERLINE_GEN_DIR}/ledgerline.pb.h)
+    set(LEDGERLINE_GRPC_CC ${LEDGERLINE_GEN_DIR}/ledgerline.grpc.pb.cc)
+    set(LEDGERLINE_GRPC_H ${LEDGERLINE_GEN_DIR}/ledgerline.grpc.pb.h)
+    add_custom_command(
+        OUTPUT ${LEDGERLINE_PB_CC} ${LEDGERLINE_PB_H} ${LEDGERLINE_GRPC_CC} ${LEDGERLINE_GRPC_H}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${LEDGERLINE_GEN_DIR}
+        COMMAND ${PROTOC}
+            -I ${CMAKE_SOURCE_DIR}/proto
+            --cpp_out=${LEDGERLINE_GEN_DIR}
+            --grpc_out=${LEDGERLINE_GEN_DIR}
+            --plugin=protoc-gen-grpc=${GRPC_CPP_PLUGIN}
+            ${CMAKE_SOURCE_DIR}/proto/ledgerline.proto
+        DEPENDS ${CMAKE_SOURCE_DIR}/proto/ledgerline.proto
+        VERBATIM
+    )
+    add_library(ledgerline_gateway_core STATIC src/gateway.cpp)
+    target_link_libraries(ledgerline_gateway_core PUBLIC ledgerline Threads::Threads)
+    target_compile_features(ledgerline_gateway_core PUBLIC cxx_std_20)
+    add_library(ledgerline_gateway STATIC
+        src/gateway_grpc.cpp
+        ${LEDGERLINE_PB_CC}
+        ${LEDGERLINE_GRPC_CC}
+    )
+    target_include_directories(ledgerline_gateway SYSTEM PUBLIC ${LEDGERLINE_GEN_DIR})
+    target_link_libraries(ledgerline_gateway PUBLIC ledgerline_gateway_core PkgConfig::GRPCXX PkgConfig::PROTOBUF)
+    target_compile_features(ledgerline_gateway PUBLIC cxx_std_20)
+    set_source_files_properties(${LEDGERLINE_PB_CC} ${LEDGERLINE_GRPC_CC} PROPERTIES COMPILE_OPTIONS "-w")
+    set_source_files_properties(src/gateway_grpc.cpp PROPERTIES
+        COMPILE_OPTIONS "-Wno-sign-conversion;-Wno-conversion;-Wno-old-style-cast;-Wno-shadow;-Wno-deprecated-declarations")
 endif()
 
 # Tests

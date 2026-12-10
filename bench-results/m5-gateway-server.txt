@@ -1,0 +1,3 @@
+affinity ingress cpu 0 ok
+affinity engine cpu 1 ok
+listening 127.0.0.1:50051 port 50051

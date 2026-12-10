@@ -306,6 +306,11 @@ SessionResult CoinbaseSession::run(int durationSec, const std::string& recordPat
 
     net.socket.setUrl(kUrl);
     net.socket.disableAutomaticReconnection();
+    // A receive-only socket went silent at 19.6 minutes with the TCP session
+    // still established and the receive queue empty. A websocket ping keeps
+    // the path alive and turns a black hole into an error the reconnect path
+    // already handles.
+    net.socket.setPingInterval(15);
     net.socket.setOnMessageCallback([&](const ix::WebSocketMessagePtr& msg) {
         if (msg->type == ix::WebSocketMessageType::Open) {
             opens.fetch_add(1, std::memory_order_relaxed);
@@ -423,6 +428,7 @@ ProbeReport CoinbaseSession::probe() {
 
     net.socket.setUrl(kUrl);
     net.socket.disableAutomaticReconnection();
+    net.socket.setPingInterval(15);
     net.socket.setOnMessageCallback([&](const ix::WebSocketMessagePtr& msg) {
         if (msg->type == ix::WebSocketMessageType::Open) {
             net.subscribeAll(product_);

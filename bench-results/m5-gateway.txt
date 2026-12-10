@@ -1,0 +1,7 @@
+affinity cpu2 ok
+target 127.0.0.1:50051
+orders 100000 warmup 2000 failures 0
+elapsed_ns 101715095571
+rpc_per_s 1966.28
+submit samples 100000 p50_ns 38911 p99_ns 3833855 p99_9_ns 3964927 max_ns 6597354
+cancel samples 100000 p50_ns 38911 p99_ns 3833855 p99_9_ns 3964927 max_ns 6810824

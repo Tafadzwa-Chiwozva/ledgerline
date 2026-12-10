@@ -23,6 +23,10 @@ inline constexpr int kIntroTakerBps = 90;
 // is not understated. 1 quote atom is 1e-8 of the quote currency.
 [[nodiscard]] std::int64_t feeAtoms(std::int64_t notional, int bps) noexcept;
 
+// Parts per million of notional. 0.5000% is 5000. 0.0225% is 225.
+// Rounded away from zero, same as feeAtoms. 1 ppm = 0.0001%.
+[[nodiscard]] std::int64_t feeAtomsPpm(std::int64_t notional, int ppm) noexcept;
+
 enum class Intent : std::uint8_t { None, TakerBuy, TakerSell, MakerBuy, MakerSell };
 
 struct BacktestConfig {
@@ -37,6 +41,10 @@ struct BacktestConfig {
     int makeMilli{100};  // |OBI| >= this/1000 rests at the touch
     int makerBps{kIntroMakerBps};
     int takerBps{kIntroTakerBps};
+    // When either is >= 0, that side's fee is ppm instead of bps.
+    // -1 keeps the basis-point rate. 0 is a real zero fee.
+    int makerPpm{-1};
+    int takerPpm{-1};
     // Decisions with recv_ns in [decisionFrom, decisionUntil). The book is
     // still built from every earlier record.
     std::uint64_t decisionFrom{0};

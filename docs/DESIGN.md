@@ -472,3 +472,27 @@ has to fall before the split. Four hundred gradient steps at learning rate
 comparison is not part of the locked digest, and a different compiler can
 move it. Inference is the same C++ binary. Nothing calls Python at replay
 time.
+
+## Gateway
+
+The book has one writer. gRPC handlers do not call `OrderBook`. They push a
+command onto a mutex-protected inbox. One ingress thread is the only
+producer of the SPSC ring. One engine thread is the only consumer and the
+only caller of `add`, `cancel`, `modify`, and `visit`. The mutex is the
+fan-in in front of the ring, because the ring is single-producer and a
+gRPC server is not.
+
+A command carries a correlation. The engine writes the result into that
+slot, then release-stores the correlation. The handler acquire-loads it
+before reading the result. The slot's owner flag is an acquire CAS so the
+next user of the same slot does not overlap the previous read. The report
+stream is a second SPSC ring with one consumer. If that ring is full the
+engine counts a drop and does not wait. The unary RPC still returns its
+own result. A snapshot walks at most 32 orders and says when it stopped.
+
+The gateway round trip is not the open-loop book time. It includes
+protobuf, the inbox, the ring, the book, and the reply. Those numbers stay
+in their own table. A fee sweep on a later recording uses the same rule as
+the backtest: the threshold is chosen once on the train half at the Intro
+tier, then frozen. Parts-per-million fees exist so a 2.25 bp taker rate
+can be charged without changing the basis-point digest of an older run.
