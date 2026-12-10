@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="440" viewBox="0 0 760 440">
+<rect width="100%" height="100%" fill="#fafaf9"/>
+<text x="48.0" y="28.0" font-size="16" text-anchor="start" fill="#1c1917" font-family="ui-sans-serif, sans-serif">Open-loop p99 versus offered load</text>
+<line x1="72" y1="392.0" x2="736" y2="392.0" stroke="#e7e5e4"/>
+<text x="64.0" y="396.0" font-size="11" text-anchor="end" fill="#57534e" font-family="ui-sans-serif, sans-serif">10</text>
+<line x1="72" y1="342.9" x2="736" y2="342.9" stroke="#e7e5e4"/>
+<text x="64.0" y="346.9" font-size="11" text-anchor="end" fill="#57534e" font-family="ui-sans-serif, sans-serif">100</text>
+<line x1="72" y1="293.7" x2="736" y2="293.7" stroke="#e7e5e4"/>
+<text x="64.0" y="297.7" font-size="11" text-anchor="end" fill="#57534e" font-family="ui-sans-serif, sans-serif">1 us</text>
+<line x1="72" y1="244.6" x2="736" y2="244.6" stroke="#e7e5e4"/>
+<text x="64.0" y="248.6" font-size="11" text-anchor="end" fill="#57534e" font-family="ui-sans-serif, sans-serif">10 us</text>
+<line x1="72" y1="195.4" x2="736" y2="195.4" stroke="#e7e5e4"/>
+<text x="64.0" y="199.4" font-size="11" text-anchor="end" fill="#57534e" font-family="ui-sans-serif, sans-serif">100 us</text>
+<line x1="72" y1="146.3" x2="736" y2="146.3" stroke="#e7e5e4"/>
+<text x="64.0" y="150.3" font-size="11" text-anchor="end" fill="#57534e" font-family="ui-sans-serif, sans-serif">1 ms</text>
+<line x1="72" y1="97.1" x2="736" y2="97.1" stroke="#e7e5e4"/>
+<text x="64.0" y="101.1" font-size="11" text-anchor="end" fill="#57534e" font-family="ui-sans-serif, sans-serif">10 ms</text>
+<line x1="72" y1="48.0" x2="736" y2="48.0" stroke="#e7e5e4"/>
+<text x="64.0" y="52.0" font-size="11" text-anchor="end" fill="#57534e" font-family="ui-sans-serif, sans-serif">100 ms</text>
+<text x="72.0" y="408.0" font-size="11" text-anchor="middle" fill="#57534e" font-family="ui-sans-serif, sans-serif">0</text>
+<text x="238.0" y="408.0" font-size="11" text-anchor="middle" fill="#57534e" font-family="ui-sans-serif, sans-serif">6</text>
+<text x="404.0" y="408.0" font-size="11" text-anchor="middle" fill="#57534e" font-family="ui-sans-serif, sans-serif">12</text>
+<text x="570.0" y="408.0" font-size="11" text-anchor="middle" fill="#57534e" font-family="ui-sans-serif, sans-serif">18</text>
+<text x="736.0" y="408.0" font-size="11" text-anchor="middle" fill="#57534e" font-family="ui-sans-serif, sans-serif">24</text>
+<polyline fill="none" stroke="#0f766e" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="85.8,325.0 99.7,325.4 127.3,332.6 182.7,333.8 238.0,335.1 293.3,271.9 404.0,191.9 514.7,103.6 736.0,87.6"/>
+<rect x="72" y="36" width="12" height="8" fill="#0f766e"/>
+<text x="88.0" y="44.0" font-size="11" text-anchor="start" fill="#1c1917" font-family="ui-sans-serif, sans-serif">fast tight</text>
+<polyline fill="none" stroke="#0369a1" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="85.8,332.0 99.7,334.1 127.3,333.9 182.7,336.0 238.0,335.2 293.3,250.8 404.0,197.3 514.7,103.7 736.0,87.4"/>
+<rect x="192" y="36" width="12" height="8" fill="#0369a1"/>
+<text x="208.0" y="44.0" font-size="11" text-anchor="start" fill="#1c1917" font-family="ui-sans-serif, sans-serif">fast wide</text>
+<polyline fill="none" stroke="#b45309" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="85.8,328.7 99.7,327.6 127.3,329.8 182.7,328.9 238.0,299.0 293.3,230.7 404.0,106.8 514.7,88.7 736.0,79.4"/>
+<rect x="312" y="36" width="12" height="8" fill="#b45309"/>
+<text x="328.0" y="44.0" font-size="11" text-anchor="start" fill="#1c1917" font-family="ui-sans-serif, sans-serif">map tight</text>
+<polyline fill="none" stroke="#9f1239" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="85.8,325.5 99.7,326.5 127.3,330.2 182.7,323.6 238.0,290.6 293.3,232.4 404.0,108.6 514.7,89.4 736.0,79.8"/>
+<rect x="432" y="36" width="12" height="8" fill="#9f1239"/>
+<text x="448.0" y="44.0" font-size="11" text-anchor="start" fill="#1c1917" font-family="ui-sans-serif, sans-serif">map wide</text>
+<text x="380.0" y="428.0" font-size="12" text-anchor="middle" fill="#44403c" font-family="ui-sans-serif, sans-serif">Offered load (million messages / second)</text>
+<text x="18" y="220" font-size="12" fill="#44403c" font-family="ui-sans-serif, sans-serif" transform="rotate(-90 18,220)" text-anchor="middle">p99 ns</text>
+</svg>

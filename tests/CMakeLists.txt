@@ -2,6 +2,7 @@ add_executable(ledgerline_tests
     test_core.cpp
     test_fuzz.cpp
     test_adapter.cpp
+    test_latency.cpp
     ${CMAKE_SOURCE_DIR}/adapters/flash1/ledgerline_adapter.cpp
 )
 target_include_directories(ledgerline_tests PRIVATE ${CMAKE_SOURCE_DIR}/adapters/flash1)
