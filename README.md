@@ -2,9 +2,10 @@
 
 A C++20 limit order book and matching engine. One symbol, one thread, price-time
 priority, fixed-point prices, and a hot path that does not allocate. M1 is the
-book and the evidence that it is the book you think it is. Later milestones add
-a latency harness, a live Coinbase feed, a backtester, and a gateway. None of
-those are in this tree yet.
+book and the evidence that it is the book you think it is. M2 is the measurement:
+the flash1 harness, an open-loop latency sweep, and the same driver on the
+`std::map` book. A live Coinbase feed, a backtester, and a gateway are not in
+this tree.
 
 This is a portfolio project. The interesting part is not that an order book can
 match a buy and a sell. It is that most public ones do not match each other.
@@ -29,10 +30,10 @@ fails the build if the hot path calls `operator new`.
 The same survey's fastest conforming C++ and Rust engines land around **5–9M
 worst-case msgs/s** (lcv3 9.25, geseq/cpp-orderbook 7.94, llc993 7.14, on their
 hardware, their harness). Flat tick arrays, as a family, topped out at **5.60M**
-because a wide empty window thrashes cache. Those are calibration targets for
-M2. They are not Ledgerline measurements. Ledgerline has not been run through
-that harness, so it is **not** claimed to conform and **not** claimed to hit
-those rates.
+because a wide empty window thrashes cache. Those figures are a calibration
+band from the survey. They are not a ranking of Ledgerline, and this repository's
+numbers were taken on a noisy 4-vCPU KVM guest, not on the survey's Graviton 4.
+What this tree actually measured is in [Results](#results).
 
 ## Layout
 
@@ -42,8 +43,12 @@ src/replay.cpp         text and binary order files
 adapters/flash1/       C ABI for the survey harness
 tests/                 unit, differential, allocation, adapter
 fuzz/                  libFuzzer over the same differential check
-bench/                 Google Benchmark scaffold (M2 fills this out)
+bench/                 closed-loop Google Benchmark (not the latency claim)
 tools/ledgerline-replay
+tools/open_loop.cpp    open-loop latency and the rdtsc service loop
+scripts/m2_measure.sh  rebuilds the numbers, CSVs, and charts
+bench-results/         the CSVs those charts were drawn from
+docs/charts/           SVG: latency vs load, CDF, percentiles, harness bars
 docs/DESIGN.md
 ```
 
@@ -187,67 +192,244 @@ SHA256 d050cb0f1341281bb989e494cf705bf977381ac7e1ac5247d942c5770a2de3dd
 
 `--check <hex>` exits non-zero on a mismatch. Same input, same bytes.
 
-## Preliminary numbers
+## Results
 
-Closed-loop Google Benchmark, one thread, Clang 18.1.3 `-O3`. The loop body
-is not deleted: each iteration `DoNotOptimize`s `liveOrders()`.
+Every number below was measured on this machine and is in
+[`bench-results/`](bench-results/). Nothing here is projected, and nothing here
+is the survey's Graviton 4 number wearing a different label.
 
-Hardware, as reported by the bench and `lscpu`: Intel Xeon, family 6 model 207,
-4 vCPUs at 2400 MHz, KVM guest. L1d 48 KiB × 4, L2 2 MiB × 4, L3 320 MiB.
-Not a pinned core, not a quiet box.
+### Hardware
 
-| Benchmark | What one iteration does | CPU time | Items/s |
+KVM guest. Intel Xeon, family 6 model 207, 4 vCPUs at 2400 MHz, AVX2 and
+AVX-512. L1d 48 KiB × 4, L1i 32 KiB × 4, L2 2 MiB × 4, L3 320 MiB. Kernel
+6.18.67+. Compiler for every measurement: Clang 18.1.3, `-O3 -march=native`.
+The flash1 harness pins the matcher to core 2 and the report drainer to core 3.
+The open-loop tool pins itself to core 1 with `sched_setaffinity`. The box is
+a shared cloud VM. Repeating a run moves the tail by microseconds and sometimes
+moves a median by a few million messages per second. Treat the medians as the
+result and the min/max as the noise.
+
+`perf` cannot see this guest. `perf_event_open` of user-space hardware events
+returns `ENOENT` (no PMU). Kernel-inclusive events return `EPERM`
+(`perf_event_paranoid` is 2). `/usr/bin/perf` has no build for this kernel.
+There is no cache-miss count, no branch-miss count, no IPC, and no flamegraph.
+The cycle numbers are `rdtsc` around the whole service loop, bracketed by
+`lfence`. `bench-results/perf_unavailable.txt` is that statement, written by
+the same script that writes the CSVs.
+
+### Conformance
+
+Harness commit `424e4e5649652febb5b0c4c80859d74c4654131e`
+(`flash1-dev/matching-engine-benchmark`, the tree these runs were built from).
+Liquibook baseline pinned by that tree at `2427613b32f1667abae68a01df6af9ba8270f8e7`.
+
+Seed 23, count 1,000,000 (1,996,097 messages). All five scenarios match the
+published digest. Ten perf repetitions of each scenario, on both the 131,072-tick
+window and the 2,000,000-tick window, were `PASS` and `VALID`.
+
+| Scenario | Published SHA-256 |
+|---|---|
+| normal | `e9b2e3926854410b01a035aeb25dd05f1e597c233be8263de9eb49b6713d367e` |
+| static | `9803843ee404fc29c9a0aa5614f8f0d5a58b5c44fcac9ef89067886fcaaa30d1` |
+| swing-25 | `61a84be9469661bd039e00dbc9a7c011e70b6ace37aadfe60045ea083b05f4df` |
+| swing-40 | `3cb0175e7982ff09ea220d1feaee3844cf9116a5ce455757879dea1d880b9b9f` |
+| flash-crash | `cff8d3f94b709fc64a8b2058a6ca4fb6920364904796e46906895e362d2bb16b` |
+
+Audit mode on `normal`, same count, against `liquibook_adapter.so`: hash `PASS`
+on that digest, and 192/192 book-state probes pass. Audit mode reports
+throughput as 0; that is the harness, not the book.
+
+`engine_on_batch` is not exported. Modify is cancel-and-reinsert
+(`OrderBook::replace`). Fill price is the maker's price.
+
+The published pool is 10,000 seeds × 5 scenarios. That full pool was not run.
+`validate_seeds.py --seeds 40 --sample-seed 23` drew 40 seeds and ran all five
+scenarios: **200/200 cells `PASS` and `VALID`**, 4.3 minutes, 3 jobs. The seed
+list and the per-cell hashes are in `bench-results/validate_seeds.txt` and
+`bench-results/validate_seeds.json`. Reproduce with the command in the text
+file. The claim is those 200 cells, the five canonical digests, and the normal
+audit. It is not the other 9,960 seeds.
+
+The 200-cell sample ran before `LEDGERLINE_FLASH1_TICKS` was added. That
+override only changes the empty book's index width in `engine_init` /
+`engine_prebuild`. The seed-23 hashes in the table below were re-checked on
+the library after the override.
+
+### Harness throughput
+
+Seed 23, count 1,000,000, ten repetitions, one message at a time, including the
+harness's SPSC report transport. Median of the ten, with the min and max of
+those ten. Million messages per second.
+
+| Scenario | 131,072-tick window | 2,000,000-tick window |
+|---|---:|---:|
+| static | 11.80 (10.11–14.04) | 10.52 (9.11–15.82) |
+| normal | 8.43 (7.46–9.29) | 8.43 (7.77–10.51) |
+| swing-25 | **7.76** (6.30–8.43) | 8.14 (6.75–9.19) |
+| swing-40 | 8.00 (7.40–8.58) | 8.47 (7.71–8.93) |
+| flash-crash | 7.90 (6.51–9.58) | **7.71** (7.02–10.37) |
+
+The worst-case median is swing-25 at 7.76M on the tight window and flash-crash
+at 7.71M on the wide one. Wide static ran from 9.11M to 15.82M in the same ten
+reps. That spread is the guest, so the table does not support "the tight
+window is faster". Both worst-case medians sit in the survey's 5–9M band, on
+different hardware, so the comparison stops at "same order of magnitude".
+Prebuild is outside the throughput clock. It cost about 6 ns/msg here, under
+a tenth of the timed run, which is below the harness's warn threshold.
+Rows are `bench-results/harness_throughput.csv`. The wide column is the same
+library with `LEDGERLINE_FLASH1_TICKS=2000000` (centred on tick 33,504).
+
+![Harness throughput, median of ten](docs/charts/harness_throughput.svg)
+
+### Open-loop latency
+
+`tools/open_loop.cpp` offers one message at a time. Intended send time is
+`origin + i / rate`. Latency is completion minus that intended time. If the
+loop is already late it still runs the message and counts it late. It does not
+drop the message and it does not reset the schedule, which is the coordinated
+omission those two shortcuts would hide. While early it spins on `_mm_pause`.
+
+The mix is not the flash1 generator. It holds a 32-level book around tick
+33,504: 45% passive GTC add of quantity 2, 8% one-lot IOC take, 37% cancel,
+8% replace that steps one tick toward the mid and increases quantity, 2%
+in-place size shrink. The book is prefilled with 4,096 orders. 500 messages
+warm up and are not recorded. Each rate is 400,000 further messages, so the
+percentiles are 399,500 samples.
+
+The histogram stores exact nanoseconds below 256 ns. Above that, 128 buckets
+per power-of-two magnitude. A reported percentile is the inclusive upper edge
+of its bucket, so it does not understate. p100 is the exact maximum.
+
+Tight window (256 ticks, which is the whole mix). Fast book, then the
+`std::map` book on the same stream.
+
+| Offered | p50 | p99 | p99.9 | p99.99 | max | late | achieved |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 0.5M | 82 ns | 231 ns | 3.09 µs | 14.0 µs | 49.7 µs | 0.15% | 0.50M |
+| 2M | 74 ns | 162 ns | 5.41 µs | 15.6 µs | 24.5 µs | 0.33% | 2.00M |
+| 6M | 73 ns | 144 ns | 6.24 µs | 10.4 µs | 11.3 µs | 1.24% | 6.00M |
+| 8M | 72 ns | 2.78 µs | 13.3 µs | 22.3 µs | 22.7 µs | 12.3% | 8.00M |
+| 12M | 112 ns | 118 µs | 126 µs | 127 µs | 127 µs | 93.2% | 12.0M |
+| 16M | 3.49 ms | 7.41 ms | 7.47 ms | 7.50 ms | 7.47 ms | 100% | 12.3M |
+| 24M | 7.77 ms | 15.7 ms | 15.8 ms | 15.8 ms | 15.8 ms | 100% | 12.3M |
+
+`std::map` on the same driver, same samples:
+
+| Offered | p50 | p99 | p99.9 | max | late | achieved |
+|---|---:|---:|---:|---:|---:|---:|
+| 0.5M | 97 ns | 194 ns | 2.69 µs | 51.5 µs | 0.14% | 0.50M |
+| 2M | 91 ns | 184 ns | 27.4 µs | 179 µs | 0.44% | 2.00M |
+| 6M | 90 ns | 779 ns | 11.7 µs | 20.7 µs | 5.0% | 6.00M |
+| 8M | 92 ns | 19.2 µs | 35.3 µs | 43.1 µs | 40.4% | 8.00M |
+| 12M | 3.24 ms | 6.36 ms | 6.36 ms | 6.35 ms | 100% | 10.1M |
+| 16M | 7.57 ms | 14.9 ms | 14.9 ms | 14.9 ms | 100% | 10.0M |
+
+Below about 6M offered, the fast book's p50 is 72–82 ns and its p99 is
+144–231 ns. The map's p50 is 90–97 ns and its p99 is 184–204 ns through 4M,
+then 779 ns at 6M. The fast book's p99 leaves the sub-microsecond band at 8M
+offered (2.78 µs, 12% late). The map is already late on 40% of messages there,
+and at 12M its p50 is milliseconds. The fast book still completes the 12M
+offered run at 12.0M achieved, with p50 112 ns and p99 118 µs, and then
+saturates: 16M and 24M offered both achieve 12.3M msgs/s, with every sample
+late. The map saturates near 10.1M msgs/s.
+
+p99.9 and above, at loads where p50 is still ~75 ns, are the guest. At 4M
+offered the fast book's p99.9 is 70 µs; at 6M offered it is 6.2 µs. A quieter
+machine would be required before that tail meant anything about the book.
+The survey's published strong-book p99 band of 170–330 ns is a calibration
+mark. This guest's open-loop p99 at 2M offered is 162 ns (fast) and 184 ns
+(map), on a different mix, on a different machine. That is a measurement, not
+a claim to have beaten the survey.
+
+![Open-loop p99 against offered load](docs/charts/latency_vs_load.svg)
+
+![Latency CDF, tight window](docs/charts/latency_cdf.svg)
+
+![Percentiles at 2M offered, tight window](docs/charts/latency_percentiles.svg)
+
+The wide-index open-loop rows are in the same CSV. At 2M offered the fast
+book's wide-window p50 is 73 ns and its p99 is 152 ns, against 74 ns and
+162 ns on the tight window. The map has no dense index, and its wide and tight
+rows match to a few nanoseconds. The 2,000,000-tick index does not move this
+32-level working set. Untouched index pages stay cold, and even the harness
+flash-crash span (about 38k ticks, 152 KB of index per side) fits in the 2 MiB
+L2.
+
+### Fast book against `std::map`
+
+Same mix, 2,500,000 messages, no per-message clock. `rdtsc` around the loop,
+core 1. `bench-results/service_*.csv`. The p50 column of a `service` row is
+this mean, because the loop has no histogram. `cycles_per_op` is the rdtsc
+delta divided by the message count.
+
+| Book | Window | Mean | Cycles / message |
 |---|---|---:|---:|
-| `BM_AddCancel` | GTC bid in a 64-tick band, then cancel it | 22.5 ns | 88.9M |
-| `BM_RefAddCancel` | the same, on `ReferenceBook` | 39.3 ns | 50.9M |
-| `BM_CrossOne` | a 1-lot take at a single price, then a new ask | 27.7 ns | 72.3M |
+| fast | 256 ticks | 33 ns | 80.2 |
+| fast | 2,000,000 ticks | 34 ns | 83.4 |
+| map | 256 ticks | 49 ns | 118.0 |
+| map | 2,000,000 ticks | 49 ns | 118.9 |
 
-Iterations: 31,142,763 / 17,805,610 / 25,558,607. "Items/s" counts both calls
-in the add/cancel pair, so 88.9M is not 88.9M messages in the survey's sense.
-The pair is 22.5 ns. On this toy working set the array book is about 1.7× the
-`std::map` book. That ratio will move once the book is deep and the window is
-wide. There is no p50, p99, or p99.9 here. There is no open-loop load, no
-inter-thread report queue, and no 2M-message mix. Treating 88.9M as a
-throughput claim would be the coordinated-omission mistake M2 exists to avoid,
-just in the other direction: a closed loop on a hot cache with nothing else
-to do.
+A previous pass of the same binary, same length, printed 32 ns / 77.6 cycles
+(fast, tight) and 39 ns / 93.6 cycles (fast, wide). The wide-minus-tight gap
+moved by about 5 ns between the two passes. A few-nanosecond index effect is
+not resolved on this guest. The fast-versus-map gap is: 33–34 ns against
+49 ns on this pass, and 32 ns against 53 ns on the previous one. About 15–20 ns,
+about 40 cycles, on this mix.
 
-## Benchmark plan (M2)
+A separate pass recorded a per-message histogram, which includes two
+`clock_gettime` calls per message, so it is an upper bound and the same
+overhead on both books (`bench-results/service_clocked_*.csv`, 2,500,000
+samples). Fast tight p50 51 ns, p99 141 ns, max 23.5 µs. Map tight p50 71 ns,
+p99 178 ns, max 41.2 µs. Same ~20 ns median gap. Not the service time.
 
-Measure the same way the survey does, and publish the number only after the
-run, with the hardware in the same sentence.
+There is no cache-miss or branch-miss explanation, because those counters do
+not exist here. The structural difference is the one in
+[DESIGN.md](docs/DESIGN.md): the fast book is an index plus an intrusive FIFO,
+the reference book is `std::map` plus `std::list` and allocates as it goes.
 
-- Throughput is the median of repeated trials, with the standard deviation.
-  The number that matters is the **worst** scenario, not the best. The survey's
-  scenarios are `static`, `normal`, `swing-25`, `swing-40`, and `flash-crash`.
-  Calibration, not a target we have hit: the best conforming C++/Rust engines
-  are about **5–9M worst-case msgs/s**. Flat arrays in that table sit at the
-  bottom of that band.
-- Latency is **p50 / p99 / p99.9 / max**, with the sample count next to each.
-  Load is **open-loop**: the next message is offered on a schedule, not when
-  the previous one returns. Closed-loop timing hides queueing and produces
-  coordinated omission. Plot latency against offered load, including the cliff
-  as utilization approaches 1.
-- No batching trick. Do not export `engine_on_batch` to move the number. The
-  harness already notes that batching is a few nanoseconds for a native
-  matcher and a crutch for a language boundary. Report the per-message figure.
-- Disclose the machine: CPU, frequency, caches, whether it is a VM, compiler
-  and flags, core pinning, and whether the box was quiet.
-- Put the fast book next to this repo's `std::map` book on the same driver and
-  explain the gap with perf counters (cycles, cache misses, branch misses),
-  not with a second stopwatch.
-- The latency band cited for strong books, **p99 around 170–330 ns per
-  message**, is a calibration target from published figures. It is not a
-  Ledgerline result. M2 either measures it or does not mention it as ours.
-- Gate any of those numbers on the oracle. A throughput line for an engine
-  that fails the hash is not a result.
+### Closed-loop microbenchmark
+
+Google Benchmark, one thread, not pinned, same compiler and the same guest.
+These three rows were measured in M1. The book hot path has not changed since.
+Each iteration `DoNotOptimize`s `liveOrders()`. This is a hot 64-tick band,
+not the harness and not the open-loop mix.
+
+| Benchmark | One iteration | CPU time | Items/s | Iterations |
+|---|---|---:|---:|---:|
+| `BM_AddCancel` | GTC bid, then cancel | 22.5 ns | 88.9M | 31,142,763 |
+| `BM_RefAddCancel` | the same, on `ReferenceBook` | 39.3 ns | 50.9M | 17,805,610 |
+| `BM_CrossOne` | one-lot take, then a new ask | 27.7 ns | 72.3M | 25,558,607 |
+
+Items/s counts both calls of the add/cancel pair. 88.9M is not a throughput
+claim. The open-loop cliff at 12.3M msgs/s is what this loop cannot see.
+
+### Methodology
+
+`scripts/m2_measure.sh` rebuilds the release binaries, reruns the open-loop
+sweep, reruns the rdtsc service loops, writes `bench-results/perf_unavailable.txt`
+when the PMU is missing, and redraws `docs/charts/`. With `HARNESS_DIR` set to
+a checkout of the harness it also runs ten repetitions of each scenario on both
+windows (`LEDGERLINE_FLASH1_TICKS=2000000` for the wide one) and the normal
+audit. `SEEDS=N` adds an N-seed `validate_seeds.py` sample. The harness is not
+vendored.
+
+### What M3 should do
+
+Not a faster book. The open-loop cliff and the harness transport are already
+visible, and exporting `engine_on_batch` would measure a different question.
+M3 is the live path: Coinbase Advanced Trade level 2, with sequence-gap
+detection and snapshot resync; the lock-free SPSC from the network thread to
+the book thread, with the memory-order argument written against the code
+rather than the sketch in DESIGN.md; a binary event log; and wire-to-book
+latency on the same intended-send-time definition. The 33 ns mean is the book
+alone. It is not a wire-to-book number.
 
 ## Roadmap
 
 | | What | Status |
 |---|---|---|
 | M1 | Book, reference book, differential fuzz, replay, CI, harness adapter | this tree |
-| M2 | Google Benchmark for real, replay harness, p50/p99/p99.9 without coordinated omission, perf counters and flamegraphs. Confirm or abandon the 5M msgs/s and sub-microsecond p99 talk with a measurement | not started |
+| M2 | Harness conformance for the runs in Results, open-loop p50/p99/p99.9, fast vs `std::map`, charts | this tree |
 | M3 | Coinbase Advanced Trade WebSocket level2: sequence gaps, snapshot resync, book validation. Lock-free SPSC from the network thread to the book thread, with the memory-order argument in [DESIGN.md](docs/DESIGN.md#m3-the-spsc-argument-this-file-does-not-yet-prove). Binary event log. Wire-to-book latency | not started |
 | M4 | Deterministic replay of that log, backtest of an order-book-imbalance strategy with fees and a latency model. A small in-process ML signal is the stretch and the first thing to cut | not started |
 | M5 | gRPC order gateway, Docker, charts in this README. A FIX 4.2 subset is the stretch | not started |
@@ -264,9 +446,23 @@ run, with the hardware in the same sentence.
 - Conservation treats a replace as a pull of the old size plus an admit of the
   new one.
 - Quantity sums are not checked for `uint64` overflow.
-- The flash1 adapter is unproven against their published hashes.
-- The benchmark section above is a closed-loop microbenchmark on a KVM guest.
-  It is not a latency distribution and not a survey result.
+- Conformance is the five seed-23 digests, the normal 192-probe audit, and
+  whatever `validate_seeds` sample is in `bench-results/`. It is not the full
+  published pool, and it is not a claim about seeds that were not run.
+- The harness throughput includes that harness's report transport. The
+  open-loop numbers are a different mix and do not include it. The 33 ns
+  service mean is the book alone, with no per-message clock.
+- p99.9 and the maximum, at offered rates where p50 is still tens of
+  nanoseconds, move around between runs. That is the KVM guest. p50 and p99
+  below 6M offered are the stable part.
+- The 2,000,000-tick index versus the 131,072-tick index did not produce a
+  stable latency difference on this machine. A tighter window was tried. The
+  before and after are the two columns in the harness table and the two fast
+  rows in the service table.
+- No PMU, so no cache-miss, branch-miss, or IPC breakdown, and no flamegraph.
+  Cycles are `rdtsc`.
+- These numbers are not comparable to the survey's Graviton 4 table beyond
+  the order of magnitude already stated.
 
 ## License
 

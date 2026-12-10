@@ -57,7 +57,12 @@ Ledgerline keeps three structures:
 
 1. `uint32_t index[tickCount]` per side. 0 means empty, otherwise
    `slot + 1`. Four bytes per tick, so a 2,000,000-tick window is 16MB of
-   index for both sides, not 16MB of level bodies.
+   index for both sides, not 16MB of level bodies. Pages that matching never
+   touches stay cold. M2 measured a 32-level mix on a 2^17-tick index and on
+   a 2,000,000-tick index; the difference was a few nanoseconds and moved
+   between repeats on this guest, so the shipped adapter window is 2^17
+   because that covers the canonical scenarios, not because a latency win
+   was demonstrated. See the README results.
 2. A slab of `PriceLevel`, sized to `maxOrders` per side. A level exists only
    while it has resting quantity. The slot goes back on a free list when the
    level drains.
@@ -204,26 +209,25 @@ A mismatch calls `abort()`.
 `matching_engine_api.h` (MIT, Flash One Technologies, 2026). The shared library
 is `libledgerline_flash1.so`.
 
-- `engine_init` builds one book. The default window is `[0, 2_000_000)` ticks,
-  250,000 resting orders, ids up to 2,000,000. That covers the survey's
-  published equity band (mid near 33,504 half-penny ticks, flash-crash spans
-  of tens of thousands of ticks, peak resting book around 42k) without
-  allocating on the first timed message.
-- `engine_prebuild` records min/max price and max id and rebuilds only while
-  the book is still empty and the default window does not fit. It does not
-  insert orders. The harness calls this before the clock starts.
+- `engine_init` builds one book. The default window is 131,072 ticks centred
+  on the harness mid (33,504), so the origin is tick −32,032. Capacity is
+  250,000 resting orders and ids up to 2,000,000. That covers every canonical
+  seed-23 span, including flash-crash (about 27.5k..65.4k). `LEDGERLINE_FLASH1_TICKS`
+  raises the floor (rounded up to a power of two, capped at 2^22) so the wide
+  index can be measured again. Peak resting book in those workloads is about 42k.
+- `engine_prebuild` records min/max price and max id. While the book is still
+  empty it recentres a power-of-two window on the observed range, starting at
+  the floor above, and rebuilds only when the current window does not cover
+  the range or is more than 2× off the target. It does not insert orders. The
+  harness calls this before the clock starts. On seed 23 the default window
+  already fits, so prebuild does not rebuild.
 - `engine_on_modify` calls `replace`, not `modify`.
-- `engine_on_batch` is not exported. For a native matcher the harness already
-  drives one message at a time; exporting the batch entry would ask to be
-  timed on the batched figure. M2 should report the per-message number.
+- `engine_on_batch` is not exported. The harness times one message at a time.
 - `engine_flush` is empty. Matching is synchronous on the calling thread.
 - Queries return `INT64_MIN` / `INT64_MAX` / 0 on an empty side, as specified.
 
-**Conformance is not claimed.** The adapter has not been run against
-`reference/correctness_hash.txt` or the 100-billion-message seed file. A local
-test checks report types, maker price, IOC with no residual when it fully
-fills, cancel-then-reject, and that a size-increasing replace loses priority.
-That is necessary and not sufficient.
+What conforms, and what does not, is in the README results. The claim is the
+runs listed there, with the harness commit, not the whole published seed pool.
 
 ## What this is not
 

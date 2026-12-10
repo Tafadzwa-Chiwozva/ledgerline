@@ -17,6 +17,10 @@ compile_commands.json
 .DS_Store
 Thumbs.db
 
+# Python
+__pycache__/
+*.pyc
+
 # Coverage
 *.gcda
 *.gcno

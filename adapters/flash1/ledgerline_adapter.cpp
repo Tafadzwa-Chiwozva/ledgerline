@@ -6,16 +6,17 @@
 //   ./harness --engine build/libledgerline_flash1.so --scenario normal --mode perf
 //
 // The book is sized in engine_init, outside the timed window. engine_prebuild
-// only widens that sizing if a workload exceeds it. engine_on_* does not
-// allocate. Modify is cancel-and-reinsert (the harness contract), which is
-// OrderBook::replace, not OrderBook::modify. engine_on_batch is intentionally
-// not exported: a native matcher should be timed one message at a time.
+// then shrinks that window to the next power of two that covers the workload's
+// prices (still empty, still untimed). engine_on_* does not allocate. Modify
+// is cancel-and-reinsert (the harness contract), which is OrderBook::replace,
+// not OrderBook::modify. engine_on_batch is intentionally not exported.
 
 #include "ledgerline/order_book.hpp"
 #include "matching_engine_api.h"
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <limits>
@@ -27,12 +28,31 @@
 
 namespace {
 
+// LEDGERLINE_FLASH1_TICKS overrides the index width. Unset means 2^17, which
+// covers the canonical seed-23 spans. Set it to 2000000 to measure the wide
+// index against that default. Values outside [1024, 2^22] are ignored.
+std::uint32_t windowFloor() {
+    constexpr std::uint32_t kDefault = 131072;
+    const char* env = std::getenv("LEDGERLINE_FLASH1_TICKS");
+    if (env == nullptr || env[0] == '\0') {
+        return kDefault;
+    }
+    char* end = nullptr;
+    const unsigned long parsed = std::strtoul(env, &end, 10);
+    if (end == env || *end != '\0' || parsed < 1024ul || parsed > (1ul << 22)) {
+        return kDefault;
+    }
+    return static_cast<std::uint32_t>(parsed);
+}
+
 ledgerline::BookConfig defaultConfig() {
     ledgerline::BookConfig config;
-    config.minPrice = ledgerline::Price::fromRaw(0);
-    // Covers the published equity workloads: mid near 33,504 ticks, flash-crash
-    // spans of tens of thousands of ticks, peak resting book around 42k.
-    config.tickCount = 2'000'000;
+    // Centred on the harness mid (33,504). The default 2^17 ticks covers the
+    // canonical seed-23 spans, including flash-crash (about 27.5k..65.4k).
+    // Peak resting book in those workloads is about 42k orders.
+    const std::uint32_t ticks = windowFloor();
+    config.minPrice = ledgerline::Price::fromRaw(33'504 - static_cast<std::int64_t>(ticks / 2u));
+    config.tickCount = ticks;
     config.maxOrders = 250'000;
     config.maxOrderId = 2'000'000;
     return config;
@@ -45,6 +65,7 @@ struct State {
     bool sawPrice = false;
     std::int64_t minPrice = 0;
     std::int64_t maxPrice = 0;
+    std::uint32_t windowFloor = 131072;
     std::uint64_t maxId = 1;
     enum class Cmd : std::uint8_t { New, Cancel, Modify } cmd = Cmd::New;
 };
@@ -121,39 +142,60 @@ void notePrice(std::int64_t price) {
     g.maxPrice = std::max(g.maxPrice, price);
 }
 
-bool fits(const ledgerline::BookConfig& config) {
-    if (g.maxId > config.maxOrderId) {
-        return false;
-    }
+// Called only from engine_prebuild, while the book is still empty. Grows by
+// powers of two so a walking price range rebuilds a handful of times, not once
+// per tick. A window that already covers the range and is within 2x of the
+// target is left alone.
+void adoptWindow() {
     if (!g.sawPrice) {
-        return true;
+        return;
     }
-    std::uint32_t index = 0;
-    return ledgerline::priceToIndex(config, ledgerline::Price::fromRaw(g.minPrice), index) &&
-           ledgerline::priceToIndex(config, ledgerline::Price::fromRaw(g.maxPrice), index);
-}
-
-void rebuild() {
+    std::int64_t lo = g.minPrice;
+    std::int64_t hi = g.maxPrice;
+    constexpr std::int64_t kPad = 64;
+    if (lo > std::numeric_limits<std::int64_t>::min() + kPad) {
+        lo -= kPad;
+    }
+    if (hi < std::numeric_limits<std::int64_t>::max() - kPad) {
+        hi += kPad;
+    }
+    if (hi < lo) {
+        return;
+    }
+    const auto span = static_cast<std::uint64_t>(hi - lo) + 1ull;
+    // 2^17 ticks covers every canonical seed-23 scenario (widest span is the
+    // flash-crash, about 38k ticks) when the window is centred on the first
+    // price. Anything wider doubles from here, so prebuild rebuilds once.
+    std::uint32_t ticks = g.windowFloor;
+    while (static_cast<std::uint64_t>(ticks) < span && ticks < (1u << 22)) {
+        ticks <<= 1;
+    }
+    // Centre the observed range so the next prices, in either direction, stay
+    // inside the window until the range has roughly doubled.
+    const auto slack =
+        static_cast<std::uint64_t>(ticks) > span ? static_cast<std::uint64_t>(ticks) - span : 0ull;
+    std::int64_t origin = lo;
+    if (slack / 2u > 0 &&
+        origin > std::numeric_limits<std::int64_t>::min() + static_cast<std::int64_t>(slack / 2u)) {
+        origin -= static_cast<std::int64_t>(slack / 2u);
+    }
+    if (g.book) {
+        std::uint32_t index = 0;
+        const ledgerline::BookConfig& current = g.book->config();
+        const bool covers =
+            ledgerline::priceToIndex(current, ledgerline::Price::fromRaw(g.minPrice), index) &&
+            ledgerline::priceToIndex(current, ledgerline::Price::fromRaw(g.maxPrice), index);
+        if (covers && current.tickCount <= ticks * 2u && current.tickCount * 2u >= ticks) {
+            return;
+        }
+    }
     ledgerline::BookConfig config = g.book ? g.book->config() : defaultConfig();
     if (g.maxId > config.maxOrderId) {
         const auto grown = std::max(g.maxId, config.maxOrderId * 2u);
         config.maxOrderId = std::min<std::uint64_t>(grown, 16'000'000ull);
     }
-    if (g.sawPrice) {
-        std::int64_t lo = g.minPrice;
-        std::int64_t hi = g.maxPrice;
-        if (lo > std::numeric_limits<std::int64_t>::min() + 16) {
-            lo -= 16;
-        }
-        if (hi < std::numeric_limits<std::int64_t>::max() - 16) {
-            hi += 16;
-        }
-        const auto span = static_cast<std::uint64_t>(hi - lo) + 1u;
-        if (span <= (1u << 22)) {
-            config.minPrice = ledgerline::Price::fromRaw(lo);
-            config.tickCount = static_cast<std::uint32_t>(span);
-        }
-    }
+    config.minPrice = ledgerline::Price::fromRaw(origin);
+    config.tickCount = ticks;
     try {
         g.book = std::make_unique<ledgerline::OrderBook>(config);
     } catch (const std::exception&) {
@@ -162,10 +204,15 @@ void rebuild() {
 }
 
 void ensure() {
-    // Never rebuild a live book: that would drop resting state inside the
-    // timed window. Prebuild is the only place that widens capacity.
-    if (!g.book) {
-        rebuild();
+    // A failed prebuild leaves no book. Rebuild the default once. Never replace
+    // a live book: that would drop resting state inside the timed window.
+    if (g.book) {
+        return;
+    }
+    try {
+        g.book = std::make_unique<ledgerline::OrderBook>(defaultConfig());
+    } catch (const std::exception&) {
+        g.book.reset();
     }
 }
 
@@ -177,6 +224,7 @@ void engine_init(uint64_t /*seed*/, const me_transport_t* transport, void* repor
     g = State{};
     g.transport = transport;
     g.sink = report_sink;
+    g.windowFloor = windowFloor();
     try {
         g.book = std::make_unique<ledgerline::OrderBook>(defaultConfig());
     } catch (const std::exception&) {
@@ -206,9 +254,7 @@ void engine_prebuild(uint8_t msg_type, const void* msg) {
         const auto* cancel = static_cast<const cancel_t*>(msg);
         g.maxId = std::max(g.maxId, cancel->order_id);
     }
-    if (g.book && !fits(g.book->config())) {
-        rebuild();
-    }
+    adoptWindow();
 }
 
 void engine_on_new_order(const new_order_t* order) {

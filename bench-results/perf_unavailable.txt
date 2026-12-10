@@ -1,0 +1,5 @@
+perf stat and flamegraph: not collected.
+perf_event_open for user-space hardware events returns ENOENT on this guest (no PMU).
+Kernel-inclusive events return EPERM at perf_event_paranoid=2.
+/usr/bin/perf reports no tool build for kernel 6.18.67+.
+cycles/op in the service CSVs is rdtsc around the whole loop.
