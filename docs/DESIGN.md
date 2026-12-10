@@ -69,7 +69,7 @@ Ledgerline keeps three structures:
 3. A hierarchical occupancy bitset (see below) so "next occupied tick" does
    not scan the index.
 
-A level header is the intrusive FIFO (head, tail, size) plus the total
+A level header is the FIFO (head slot, tail slot, count) plus the total
 quantity and the tick. Orders themselves live in the order pool, not in the
 level, because a level does not know how many orders it will hold.
 
@@ -103,10 +103,27 @@ should show that with cache-miss counters, not with a slogan.
 
 ## FIFO
 
-Each order carries an `IntrusiveListNode` of prev/next pointers. The pool
-allocates the order once; the node never allocates. Push is at the tail.
+Each resting order is 32 bytes, aligned to 32, and linked by pool-slot index
+rather than by pointer: `prev`, `next`, id, tick, open quantity, an audit
+mark, and the side. The price is not stored. It is `minPrice + tick`. A
+pointer pair would have put the node over one half of a cache line, and a
+walk by pointer chases nodes that the allocator did not keep adjacent. The
+slot links keep the FIFO walk inside the order array.
+
+The id table is a direct `uint32` slot index, one entry per id in
+`1..maxOrderId` (0 means not resting). Ids are dense and capped at 16,000,000,
+so an open-address probe would add a dependent load and a miss path that this
+workload never needs. `config.hpp` still says lookup is an index, not a hash.
+That is the v2 layout too.
+
+`IntrusiveList` remains in the tree for the unit test. The book no longer
+uses it.
+
+The pool allocates the order once, at construction. Push is at the tail.
 A partial fill leaves the order at the head. A full fill unlinks it and
-returns the slot to the free list.
+returns the slot to the free list. `add`, `cancel`, `modify`, and `replace`
+do not allocate. Cold rejects (empty book, duplicate id, book full) are
+marked `[[unlikely]]`.
 
 Time priority is lost when the price changes or the open quantity increases,
 because that is how exchanges treat an order that is no longer the same

@@ -293,9 +293,10 @@ bool parseU64(std::string_view text, std::uint64_t& out) {
 }
 
 void usage() {
-    std::cerr << "usage: ledgerline-open-loop [--book fast|map|both] [--window tight|wide|both]\n"
-                 "              [--messages N] [--warmup N] [--rates r1,r2,...] [--seed N]\n"
-                 "              [--core N] [--service] [--csv path] [--cdf path]\n";
+    std::cerr
+        << "usage: ledgerline-open-loop [--book fast|map|both] [--window tight|wide|both]\n"
+           "              [--messages N] [--warmup N] [--rates r1,r2,...] [--seed N]\n"
+           "              [--core N] [--service] [--service-reps N] [--csv path] [--cdf path]\n";
 }
 
 }  // namespace
@@ -308,6 +309,7 @@ int main(int argc, char** argv) {
     std::uint64_t seed = 23;
     int core = 1;
     bool service = false;
+    int serviceReps = 1;
     std::string csvPath;
     std::string cdfPath;
     std::vector<std::uint64_t> rates = {500000,  1000000,  2000000,  4000000, 6000000,
@@ -353,6 +355,12 @@ int main(int argc, char** argv) {
             cdfPath = std::string(need(arg));
         } else if (arg == "--service") {
             service = true;
+        } else if (arg == "--service-reps") {
+            service = true;
+            serviceReps = std::stoi(std::string(need(arg)));
+            if (serviceReps < 1) {
+                return 2;
+            }
         } else if (arg == "--rates") {
             rates.clear();
             std::string_view list = need(arg);
@@ -461,24 +469,27 @@ int main(int argc, char** argv) {
     };
 
     auto windows = [&](bool fast) {
-        if (wantTight) {
-            auto config = ledgerline::mixConfig(true, maxId);
-            if (fast) {
-                ledgerline::OrderBook book(config);
-                one(book, "fast", "tight");
-            } else {
-                ledgerline::ReferenceBook book(config);
-                one(book, "map", "tight");
+        const int reps = service ? serviceReps : 1;
+        for (int rep = 0; rep < reps; ++rep) {
+            if (wantTight) {
+                auto config = ledgerline::mixConfig(true, maxId);
+                if (fast) {
+                    ledgerline::OrderBook book(config);
+                    one(book, "fast", "tight");
+                } else {
+                    ledgerline::ReferenceBook book(config);
+                    one(book, "map", "tight");
+                }
             }
-        }
-        if (wantWide) {
-            auto config = ledgerline::mixConfig(false, maxId);
-            if (fast) {
-                ledgerline::OrderBook book(config);
-                one(book, "fast", "wide");
-            } else {
-                ledgerline::ReferenceBook book(config);
-                one(book, "map", "wide");
+            if (wantWide) {
+                auto config = ledgerline::mixConfig(false, maxId);
+                if (fast) {
+                    ledgerline::OrderBook book(config);
+                    one(book, "fast", "wide");
+                } else {
+                    ledgerline::ReferenceBook book(config);
+                    one(book, "map", "wide");
+                }
             }
         }
     };

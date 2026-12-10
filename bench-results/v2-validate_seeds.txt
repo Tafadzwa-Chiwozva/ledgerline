@@ -1,0 +1,15 @@
+engine:    /workspace/build/v2-pgo/libledgerline_flash1.so
+selection: 10 of 10000 published seeds, drawn at random (--sample-seed 23); scenarios static,normal,swing-25,swing-40,flash-crash; 50 cells; 1 parallel job(s); published pool 10000 seeds; Python 3.12.3
+reproduce: scripts/validate_seeds.py --engine /workspace/build/v2-pgo/libledgerline_flash1.so --scenarios static,normal,swing-25,swing-40,flash-crash --seeds 10 --sample-seed 23
+seeds:     --seed-list 112229083,565190282,888108371,2000719161,2121581380,2512854544,2658309918,2963387864,3729353427,4166292479
+[23:14:31] 1/50 cells, 1 pass, 0 not passed; elapsed 4 s, ETA 3.5 min (provisional)
+[23:15:04] 10/50 cells, 10 pass, 0 not passed; elapsed 37 s, ETA 2.5 min (provisional)
+[23:15:22] measured static 3.8 s/cell, engine 22.50 M msgs/s; normal 3.5 s/cell, engine 17.15 M msgs/s; swing-25 3.7 s/cell, engine 14.12 M msgs/s; swing-40 3.6 s/cell, engine 13.56 M msgs/s; flash-crash 3.5 s/cell, engine 15.93 M msgs/s (engine rates from these parallel, unpinned runs: not benchmark figures)
+[23:15:22] projected: 3.0 min for all 50 cells with 1 job(s)
+[23:15:36] 19/50 cells, 19 pass, 0 not passed; elapsed 69 s, ETA 1.9 min
+[23:16:08] 28/50 cells, 28 pass, 0 not passed; elapsed 1.7 min, ETA 79 s
+[23:16:40] 37/50 cells, 37 pass, 0 not passed; elapsed 2.2 min, ETA 46 s
+[23:17:11] 46/50 cells, 46 pass, 0 not passed; elapsed 2.7 min, ETA 14 s
+[23:17:25] 50/50 cells, 50 pass, 0 not passed; elapsed 3.0 min, ETA 0 s
+
+result: PASS - 50/50 cells passed (3.0 min)

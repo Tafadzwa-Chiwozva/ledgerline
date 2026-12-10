@@ -26,12 +26,19 @@ Clang 18.1.3). Each row is a different experiment. The
 | Live BTC-USD, 900 s | 16,659 messages, 0 gaps. Wire-to-book on 15,838 updates: p50 19.6 µs, p99 76.8 µs, p99.9 142 µs. |
 | Held-out imbalance | 1,678.8 s log, 0 gaps. Intro tier **−$9.45280600**. VIP 8 **−$1.12223006**. Zero fees **+$0.08993050**. |
 | Gateway, localhost | 100,000 submits and 100,000 cancels, 0 failures, one RPC in flight. p50 39 µs, p99 3.83 ms, p99.9 3.96 ms. 1,966 rpc/s. |
+| v2 harness, this guest | PGO worst-case median **14.23M** msgs/s. Same-session `std::map` book **6.50M**. Ratio **2.19×**. Five reps, engines interleaved. The 3× target was missed. |
+| v2 service loop | PGO **22 ns**/op, packed book **28 ns**, v1 **33 ns**, map **45 ns**. Tight window, 2.5M messages, core 1. |
+| v2 open loop, 2M offered | PGO p50 **66 ns**, p99 **108 ns**, p99.9 **2,527 ns**. 399,500 samples. p99.9 moves on this guest. |
+
+![Same-machine worst-case harness throughput](docs/charts/v2-head-to-head.svg)
 
 ![Held-out PnL against the published Coinbase spot fee ladder](docs/charts/m5-fee-breakeven.svg)
 
 The other charts are the [open-loop sweep](docs/charts/latency_vs_load.svg),
 the [wire-to-book CDF](docs/charts/m3-wire-cdf.svg), and the
 [shorter backtest's delay sweep](docs/charts/m4-latency-sweep.svg).
+The v2 flamegraphs are [before](docs/charts/v2-flamegraph-before.svg) and
+[after](docs/charts/v2-flamegraph-after.svg).
 
 ## Reproduce
 
@@ -138,7 +145,10 @@ hardware, their harness). Flat tick arrays, as a family, topped out at **5.60M**
 because a wide empty window thrashes cache. Those figures are a calibration
 band from the survey. They are not a ranking of Ledgerline, and this repository's
 numbers were taken on a noisy 4-vCPU KVM guest, not on the survey's Graviton 4.
-What this tree actually measured is in [Results](#results).
+What this tree actually measured is in [Results](#results). The v2 section
+below is a same-machine run of the engines whose adapters build here. It is
+an x86_64 KVM guest. It is not the Graviton 4 table, and it is not a place
+in the list of 162.
 
 ## Layout
 
@@ -1048,6 +1058,102 @@ zero fees, by $0.08993050. No published tier in this table breaks even.
 The sign change is between VIP 8 and a fee of zero. There is no
 interpolated rate.
 
+### v2, same machine
+
+The M2 table above is unchanged. This section is a later run, on the same
+guest and the same harness commit, after the order node was packed to 32
+bytes and the fast `.so` was rebuilt with Clang PGO. Seed 23, count
+1,000,000, five scenarios, five repetitions. Engines rotated inside each
+repetition. Worst case is the lowest scenario median. Every cell in
+`bench-results/v2-h2h.csv` is `PASS` and `VALID`. The harness pinned the
+matcher to core 2 and the drainer to core 3.
+
+| Engine | Worst-case median (M msgs/s) | Scenario | Min–max of the five |
+|---|---:|---|---|
+| ledgerline v2, PGO | **14.23** | flash-crash | 12.57–19.97 |
+| lcv3 | 10.63 | swing-25 | 7.98–12.04 |
+| ledgerline v2, no PGO | 9.33 | flash-crash | 8.22–10.62 |
+| ledgerline v1, this session | 8.96 | swing-40 | 8.06–10.32 |
+| `std::map` book | 6.50 | flash-crash | 5.71–6.98 |
+| geseq/cpp-orderbook | 6.47 | swing-25 | 4.74–7.60 |
+| Kautenja | 6.01 | flash-crash | 5.84–6.28 |
+| CppTrader | 5.77 | normal | 5.15–6.08 |
+
+PGO over the map book is 14.23 / 6.50 = **2.19×**. The packed book without
+PGO is 9.33 / 6.50 = **1.44×**. Both are short of 3×. The harness number
+includes report transport, so a faster book moves it less than the service
+loop does.
+
+The published Graviton 4 worst-case figures (FlashOne 103.39, lcv3 9.25,
+e820 8.19, geseq/cpp-orderbook 7.94, melin 7.86, CppTrader 7.26, raymondshe
+7.20, llc993 7.14, Kautenja 6.88, ndfex 6.825) are a different machine. They
+are not in this ranking.
+
+Adapters that built, at the harness `SNAPSHOTS.md` pins: lcv3
+`f956a091`, cpp-orderbook `81e5a29`, CppTrader `731ea646` (this guest needed
+`libfmt-dev`), Kautenja `88416a12`. Skipped: FlashOne (no public adapter),
+e820, melin, raymondshe, and ndfex (no adapter in `additional_references`),
+llc993 (rustc 1.83.0 rejected `time-macros` 0.2.30, which wants Cargo
+edition 2024).
+
+Service loop, tight window, 2,500,000 messages, seed 23, core 1, 107,825
+live orders at the end. No per-message clock. `rdtsc` around the loop.
+
+| Book | Mean | Cycles/op |
+|---|---:|---:|
+| v1 | 33 ns | 80 |
+| v2, packed node | 28 ns | 68 |
+| v2, PGO | 22 ns | 54 |
+| `std::map` | 45 ns | 110 |
+
+PGO over the map book is 45 / 22 = **2.05×** on this loop. The packed node
+alone is 45 / 28 = **1.61×**.
+
+Open loop, same tool, 399,500 samples after a 500-message warmup, core 1.
+At 2,000,000 offered:
+
+| Book | p50 | p99 | p99.9 | max |
+|---|---:|---:|---:|---:|
+| v2 | 68 ns | 113 ns | 9,279 ns | 151,716 ns |
+| v2 PGO | 66 ns | 108 ns | 2,527 ns | 17,279 ns |
+| v1 | 72 ns | 211 ns | 3,983 ns | 26,884 ns |
+| map | 90 ns | 178 ns | 239,615 ns | 370,568 ns |
+
+p99.9 on this guest moves from one rate to the next. The v2 row at 500,000
+offered is 1,655 ns, and at 4,000,000 offered it is 3,663 ns. The table is
+the 2,000,000 row, not a picked percentile. Histogram edges are the M2
+buckets, so a percentile can sit above a sample. v2 and the PGO binary still
+matched 12,000,000 offered (p50 stayed under 80 ns) and missed 16,000,000.
+The map book's p50 broke at 12,000,000. Curves are
+`bench-results/v2-open-*.csv`.
+
+Audit of the PGO library, `normal`, seed 23, count 1,000,000, against
+`liquibook_adapter.so`: hash `PASS`, 192/192 state checks, verdict `VALID`.
+`validate_seeds.py --seeds 10 --sample-seed 23 --jobs 1` drew 10 published
+seeds and ran all five scenarios: **50/50 `PASS`**, 3.0 minutes. The seed
+list is in `bench-results/v2-validate_seeds.txt`. The claim is those 50
+cells, the five seed-23 digests, and the normal audit.
+
+`perf stat` hardware events (`cycles`, `instructions`, `cache-references`,
+`cache-misses`) are `<not supported>` on this guest. There is no IPC and no
+cache-miss count. The flamegraphs are `cpu-clock:u` at 997 Hz from
+`/usr/lib/linux-tools/6.8.0-155-generic/perf` (the `/usr/bin/perf` wrapper
+refuses kernel 6.18). Call graphs needed `perf_event_paranoid` at 1; it was
+2 when the run started. 739 samples before (v1 `OrderBook::cancel` is the
+hottest leaf) and 566 after (PGO inlines the book into `applyMix`). Software
+samples, not a PMU.
+
+The id table is a direct `uint32` slot per id. Ids are dense and capped at
+16,000,000, so the hot path does not probe an open-address map. Orders are
+32 bytes, linked by pool index. Price is `minPrice + tick`. Construction
+allocates; add, cancel, modify, and replace do not. The level2 parser was
+left on simdjson. A faster parser was not measured, so the M3 wire-to-book
+figures stand.
+
+![cpu-clock samples, v1 service loop](docs/charts/v2-flamegraph-before.svg)
+
+![cpu-clock samples, v2 PGO service loop](docs/charts/v2-flamegraph-after.svg)
+
 ## Roadmap
 
 | | What | Status |
@@ -1057,6 +1163,7 @@ interpolated rate.
 | M3 | Coinbase Advanced Trade level2, gap resync, L2 book, SPSC ring ([DESIGN.md](docs/DESIGN.md#spsc-ring)), binary log, wire-to-book on one 900-second BTC-USD run | this tree |
 | M4 | Deterministic replay of the level2 log into an imbalance backtest, with Intro-tier fees, a delay, and a last-in-queue fill rule. The logistic comparison is in the same section and lost more | this tree |
 | M5 | gRPC gateway, measured localhost round trip, Docker image, 1,678.8 s BTC-USD log, fee sweep through the published spot tiers. FIX 4.2 was not built | this tree |
+| v2 | 32-byte orders, PGO, same-machine harness table against the adapters that build here. Worst case 14.23M vs the map book's 6.50M (2.19×). Short of 3× | this tree |
 
 ## Limitations
 
@@ -1125,6 +1232,18 @@ interpolated rate.
   the table above, including VIP 8. It makes $0.08993050 at zero fees.
   That is one afternoon of BTC-USD, one frozen threshold, one clip.
 - FIX 4.2 is not in the tree.
+- The v2 harness table is this x86_64 guest. The Graviton 4 figures in the
+  survey stay on that machine. Eight engines ran here. FlashOne, e820, melin,
+  raymondshe, ndfex, and llc993 did not, for the reasons in the v2 section.
+  That is not a rank among the 162.
+- v2 worst-case throughput is 2.19× the `std::map` book with PGO, and 1.44×
+  without it. The target was 3×. The service-loop ratio is 2.05× (22 ns vs
+  45 ns).
+- v2 has no PMU counts. The flamegraphs are software `cpu-clock` samples.
+- Order-id lookup is a direct slot table. An open-address map was not built.
+- The level2 JSON parser was not replaced. Wire-to-book is still the M3 run.
+- v1 remeasured in the v2 session at 8.96M worst-case (five reps). The M2
+  table's 7.76M is the earlier ten-rep run. Both stay.
 
 ## License
 

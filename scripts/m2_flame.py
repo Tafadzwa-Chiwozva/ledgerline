@@ -104,11 +104,12 @@ def render(stacks, title):
 
 def main():
     src, dest = sys.argv[1], sys.argv[2]
+    title = sys.argv[3] if len(sys.argv) > 3 else "Fast book, tight window, service loop"
     stacks = fold(Path(src).read_text(errors="replace"))
     if not stacks:
         print("no stacks in perf script", file=sys.stderr)
         return 1
-    Path(dest).write_text(render(stacks, "Fast book, tight window, service loop"))
+    Path(dest).write_text(render(stacks, title))
     print(f"wrote {dest} ({sum(stacks.values())} samples, {len(stacks)} stacks)")
     return 0
 

@@ -1,0 +1,80 @@
+Ledgerline v2 measurement notes. Same guest as M2–M5.
+
+Hardware: KVM, Intel Xeon family 6 model 207, 4 vCPU, AVX2 and AVX-512.
+L1d 48 KiB x 4, L1i 32 KiB x 4, L2 2 MiB x 4, L3 320 MiB. Kernel 6.18.67+.
+Compiler: Clang 18.1.3. Fast book and map book: -O3 -march=native -DNDEBUG.
+The .so is one translation unit, so thin LTO does not cross the dlopen boundary.
+PGO is Clang -fprofile-instr-use. The harness library was trained by one
+instrumented pass over seed 23, all five scenarios. The open-loop binary was
+trained on one tight service run of that binary. Training runs are not the
+numbers below.
+
+Harness: flash1-dev/matching-engine-benchmark
+424e4e5649652febb5b0c4c80859d74c4654131e
+(the same commit as the M2 table). Seed 23, count 1,000,000, five scenarios.
+Five repetitions. Median, then worst case = the lowest scenario median.
+Engines rotated inside each repetition so a quiet minute hits every library.
+The harness pins the matcher to core 2 and the drainer to core 3. Every cell
+in bench-results/v2-h2h.csv is PASS and VALID, which requires that pin.
+This is x86_64. It is not the published Graviton 4 table, and it is not a
+rank among the 162 conforming engines.
+
+Built from the harness additional_references pins:
+  lcv3          f956a09190c41f8873438f9e3a0a386777a87647
+  cpp-orderbook 81e5a29fc6f0f64b75f2e9534ee39ab5e66fe2aa
+  CppTrader     731ea64674c1701992d38436cb54b3254217bfab (needed libfmt-dev)
+  Kautenja      88416a12a0b34b026cbf1d598823fd315a1f2dbf
+
+Skipped:
+  FlashOne      no public adapter. It is the publisher reference, not a pin.
+  e820          no adapter in additional_references
+  melin         no adapter in additional_references
+  raymondshe    no adapter in additional_references
+  ndfex         no adapter in additional_references
+  llc993        rustc 1.83.0 rejected time-macros 0.2.30 (edition2024)
+
+Worst-case median, M msgs/s, from v2-h2h.csv:
+  ledgerline-v2-pgo  14.23  flash-crash  (12.57-19.97)
+  lcv3               10.63  swing-25     (7.98-12.04)
+  ledgerline-v2       9.33  flash-crash  (8.22-10.62)
+  ledgerline-v1       8.96  swing-40     (8.06-10.32)
+  map-book            6.50  flash-crash  (5.71-6.98)
+  cpp-orderbook       6.47  swing-25     (4.74-7.60)
+  Kautenja            6.01  flash-crash  (5.84-6.28)
+  CppTrader           5.77  normal       (5.15-6.08)
+
+PGO / map = 14.23 / 6.50 = 2.19x. Packed book without PGO / map = 9.33 / 6.50 = 1.44x.
+The 3x target was not met.
+
+Service loop, tight window, 2,500,000 messages, seed 23, core 1, live 107825.
+No per-message clock. rdtsc bracketed by lfence.
+  v1    33 ns   80 cycles
+  v2    28 ns   68 cycles
+  pgo   22 ns   54 cycles
+  map   45 ns  110 cycles
+PGO / map = 45/22 = 2.05x. v2 / map = 45/28 = 1.61x.
+
+Open loop, 399,500 samples after a 500-message warmup, core 1, tight window,
+seed 23. At 2,000,000 offered:
+  v2   p50 68 ns   p99 113 ns   p99.9 9279 ns   max 151716 ns
+  pgo  p50 66 ns   p99 108 ns   p99.9 2527 ns   max 17279 ns
+  v1   p50 72 ns   p99 211 ns   p99.9 3983 ns   max 26884 ns
+  map  p50 90 ns   p99 178 ns   p99.9 239615 ns max 370568 ns
+p99.9 moves between rates on this guest. The CSVs are the whole curve.
+v2 and PGO still accepted 12,000,000 offered (p50 stayed under 80 ns) and
+did not at 16,000,000. The map book's p50 broke at 12,000,000.
+
+perf stat -e cycles,instructions,cache-references,cache-misses: all
+<not supported>. No IPC and no cache-miss count. /usr/bin/perf is a wrapper
+for kernel 6.18 and refuses to run; the samples used
+/usr/lib/linux-tools/6.8.0-155-generic/perf. perf_event_paranoid was 2 and
+rejected call graphs. It was set to 1 for the recording, then the guest is
+put back. Flamegraphs are cpu-clock:u at 997 Hz, frame pointers, 739 samples
+before (v1) and 566 after (v2 PGO). Software samples, not a PMU. valgrind is not installed here, so there is
+no Cachegrind supplement.
+
+Audit, PGO library, normal, seed 23, count 1,000,000, liquibook baseline:
+Status PASS, 192/192, Verdict VALID. bench-results/v2-audit.txt.
+
+Id lookup is a direct uint32 slot table. Ids are dense and capped, so an
+open-address probe was not used. See DESIGN.md.
