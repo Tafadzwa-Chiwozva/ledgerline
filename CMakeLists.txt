@@ -120,6 +120,7 @@ if(LEDGERLINE_BUILD_TESTS OR LEDGERLINE_BUILD_TOOLS)
     add_library(ledgerline_feed STATIC
         src/feed_parse.cpp
         src/feed_log.cpp
+        src/backtest.cpp
     )
     target_link_libraries(ledgerline_feed PUBLIC ledgerline PRIVATE simdjson)
     target_compile_features(ledgerline_feed PUBLIC cxx_std_20)

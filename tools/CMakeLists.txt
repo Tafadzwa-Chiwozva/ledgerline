@@ -6,3 +6,6 @@ target_link_libraries(ledgerline-open-loop PRIVATE ledgerline)
 
 add_executable(ledgerline-feed feed_main.cpp)
 target_link_libraries(ledgerline-feed PRIVATE ledgerline_feed_live)
+
+add_executable(ledgerline-backtest backtest_main.cpp)
+target_link_libraries(ledgerline-backtest PRIVATE ledgerline_feed)

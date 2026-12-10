@@ -381,3 +381,94 @@ multi-megabyte snapshot would otherwise own `max`. Heartbeats are not
 book updates and are not recorded. The histogram is the M2 recorder: exact
 nanoseconds below 256, then 128 buckets per power of two. A percentile is
 the inclusive upper edge of its bucket. p100 is the exact maximum.
+
+## Backtest
+
+The backtester reads an `.llf3` log through the same parser and
+`FeedController` as the live book. A gap clears the book. Working orders
+are dropped with no fill, and nothing is traded until the next snapshot.
+The run does not stop at the gap. `replayFeedLog` still fails closed,
+because that tool is a book-hash check. The backtest is a trading
+simulation and a hole in the feed is a hole, not a reason to invent a fill.
+
+Decisions are integers. Order-book imbalance on the top `levels` is
+`(bidQty - askQty) * 1000 / (bidQty + askQty)`. The grid, the fees, the
+position, and every fill are integers. The SHA-256 digest is those
+integers. The per-second mean and standard deviation are doubles printed
+for the report. They are not in the digest.
+
+### Fees
+
+US spot Intro 1 on Coinbase Advanced, the schedule dated 16 September 2026:
+maker 50 bps, taker 90 bps. One basis point is 0.01%. The fee in quote
+atoms is `ceil(notional * bps / 10000)`. A zero or negative notional is
+not charged. BTC-USD is not on the stablecoin schedule, and this account
+has no volume, so the Intro row is the one that applies. The published
+table is `https://www.coinbase.com/advanced-vip`. The same entry rates are
+in the 16 September 2026 post
+`https://www.coinbase.com/blog/were-lowering-fees-for-many-active-traders-on-coinbase-advanced`.
+Maker and taker are defined at
+`https://help.coinbase.com/en/coinbase/trading-and-funding/advanced-trade/advanced-trade-fees`:
+a taker executes immediately, a maker rests, and a partial that does both
+is split. This simulator does not split a single order. A resting order
+that would lock or cross on arrival is killed. It is not turned into a
+taker.
+
+### Latency
+
+The strategy sees the book at the decision record. The order is eligible
+on the first later record whose receive time is at least `latencyNs` after
+that decision, and it is filled against that record's book. There is no
+timer between records. A delay shorter than the gap to the next record
+cannot be distinguished from that gap. Cancels use the same delay. A
+replacement is not submitted until the cancel has become effective.
+
+The headline delay is 10 ms. It was chosen before the sweep, as a round
+number between the 2.4 ms TCP connect and the 20 ms TLS handshake measured
+for this host in M3. It is not an exchange round trip, and it is not the
+20 µs in-process wire-to-book median. The sweep reruns the held-out window
+at 0, 20 µs, 1 ms, 10 ms, 100 ms, and 1 s with the threshold frozen. It
+does not pick the latency with the best pnl.
+
+### Queue and inventory
+
+The public level2 feed has no trade tape. `new_quantity` does not say
+whether size left because of a trade or a cancel. The passive rule is
+last in queue, and it is strict about that: a resting order fills only
+when, after it has become active, the touch trades strictly through its
+price. A bid at 100 fills only once the best bid is missing or strictly
+below 100. Size cuts while 100 is still the touch are not fills. A through
+that is already true at arrival kills the order, because it arrived late.
+A through can still be a stack of cancels. That residual is optimistic.
+So is the size: the fill is the whole clip, including when the displayed
+size at the limit was smaller than the clip. The clip in the reported run
+is 0.0001 BTC. Top-of-book sizes on that capture were larger than that,
+which is why the size assumption is the less important of the two, but it
+is still an assumption.
+
+The account is spot. It starts with one clip of base and quote cash equal
+to two clips at the ask, so one buy and one sell fit, a second sell does
+not, and a buy that no longer fits because the ask ran away is killed.
+There is no borrow and no borrow fee. Coinbase spot cannot naked short.
+At most one order is in flight.
+
+### Train and hold-out
+
+The split is the midpoint of the first and last live receive timestamps.
+The tuner runs each threshold with the replay stopping before the split
+record is applied, so an in-flight order that has not arrived is not
+filled and the tuner does not see the held-out book. That biases the tuner
+against a long delay. The grid is 50, 100, 200, 400, 600 thousandths, the
+maker threshold is half the taker threshold, and a tie keeps the earlier
+entry. The held-out run is a new account on the book built from the
+prefix. Train inventory does not carry.
+
+The logistic comparison, when it is run, fits on the train half only.
+Features are the imbalance and the spread, each divided by 1000. The
+label is the sign of the mid 20 live records later, and that later record
+has to fall before the split. Four hundred gradient steps at learning rate
+0.05, then fixed probability cuts at 0.55 / 0.45 (taker) and 0.52 / 0.48
+(maker). Those cuts are not searched. The arithmetic is `double`. The
+comparison is not part of the locked digest, and a different compiler can
+move it. Inference is the same C++ binary. Nothing calls Python at replay
+time.

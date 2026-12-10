@@ -40,19 +40,21 @@ What this tree actually measured is in [Results](#results).
 
 ```
 include/ledgerline/    book, reference book, replay, SHA-256, L2 book, SPSC ring
-src/                   order-file replay, feed parse, feed log, Coinbase session
+src/                   order-file replay, feed parse, feed log, backtest, Coinbase session
 adapters/flash1/       C ABI for the survey harness
-tests/                 unit, differential, allocation, adapter, feed, SPSC
+tests/                 unit, differential, allocation, adapter, feed, backtest, SPSC
 fuzz/                  libFuzzer over the same differential check
 bench/                 closed-loop Google Benchmark (not the latency claim)
 tools/ledgerline-replay
 tools/ledgerline-feed  live top of book, record, probe, offline replay
+tools/ledgerline-backtest  replay a feed log into the imbalance backtest
 tools/open_loop.cpp    open-loop latency and the rdtsc service loop
 scripts/m2_measure.sh  rebuilds the M2 numbers, CSVs, and charts
 scripts/m3_measure.sh  reruns the live BTC-USD capture and redraws the feed charts
-fixtures/coinbase/     a short BTC-USD capture and its book digest
+scripts/m4_measure.sh  replays the committed logs and redraws the latency chart
+fixtures/coinbase/     BTC-USD captures, the book digest, and the backtest digests
 bench-results/         the CSVs those charts were drawn from
-docs/charts/           SVG for the M2 sweep and the M3 feed
+docs/charts/           SVG for the M2 sweep, the M3 feed, and the M4 sweep
 docs/DESIGN.md
 ```
 
@@ -163,6 +165,7 @@ CI (`.github/workflows/ci.yml`) builds with gcc and clang, runs the tests,
 runs ASan+UBSan, runs TSan (including the SPSC stress test), runs those
 10,000 fuzz inputs, and builds the release tools. None of those jobs open a
 socket. The live capture is `scripts/m3_measure.sh`, and it is not CI.
+`scripts/m4_measure.sh` only replays logs that are already in the tree.
 
 ## Replay
 
@@ -691,7 +694,172 @@ visible, and exporting `engine_on_batch` would measure a different question.
 The 33 ns mean is the book alone. The live feed's clock is different: it
 starts when this process copies a websocket message, not at an
 intended-send time, and not at the exchange. That number is in
-[Live feed](#live-feed). It is not a strategy result.
+[Live feed](#live-feed). It is not a strategy result. The strategy replay
+is [Backtest](#backtest), and on this sample it loses money after fees.
+
+## Backtest
+
+`ledgerline-backtest` replays an `.llf3` log through the same parser and
+book as the feed. Same bytes, same fills, same SHA-256. The digest is
+integers only: the signal name, the delay, the clip, the depth, the
+thresholds, the fee rates, the window, every fill, and the pnl, fees,
+ending base, turnover, closes, wins, and gaps. The per-second mean and
+standard deviation are printed for the report and are not in the digest.
+
+```sh
+./build/clang-release/tools/ledgerline-backtest \
+  --replay fixtures/coinbase/btc-usd-180s.llf3 \
+  --product BTC-USD --latency-ns 10000000 --qty 0.0001 --levels 1 \
+  --csv bench-results/m4-latency-sweep.csv --logistic
+```
+
+`scripts/m4_measure.sh` rebuilds that binary and reruns the command. It
+does not open a socket. CI replays the committed logs and checks the
+digest files next to them.
+
+This is a research backtest of a public level2 recording. It is not
+evidence of a profitable strategy. The strategy lost money after fees on
+both logs. That is the result.
+
+### What was replayed
+
+The long file is `fixtures/coinbase/btc-usd-180s.llf3`, 10,318,527 bytes,
+SHA-256 `5485c27d67d429a753027c661322edb437c67f47449d3b2202b05c34e156a36b`.
+It was recorded on 2026-12-10 from 19:56:49Z, with the M3 release
+`ledgerline-feed --product BTC-USD --duration 180 --record ... --max-record-bytes 20000000`.
+The feed ended `live=1`, bid 47449.99, ask 47450, 3,459 messages, 3,277
+level2, 180 heartbeats, 1 snapshot, 3,276 updates, 0 gaps, 0 crossed, 0
+disconnects, last sequence 3458. The receive-time span is 179.800143716
+seconds. The other file is the M3 fixture, 44 records over 1.802147455
+seconds. Neither file is a day of trading.
+
+The account is spot. It starts with 0.0001 BTC and enough quote for two
+clips at the ask. It cannot sell a second clip, and a buy that does not
+fit is killed. There is no borrow. The signal is top-of-book imbalance.
+At or above the taker threshold it crosses. Between the maker and taker
+thresholds it joins the touch. One order at a time. A cancel takes the
+same delay as a new order, and the replacement waits for the cancel.
+
+Fees are the US spot Intro tier on Coinbase Advanced, maker 0.50% and
+taker 0.90%, from the schedule dated 16 September 2026
+([table](https://www.coinbase.com/advanced-vip),
+[post](https://www.coinbase.com/blog/were-lowering-fees-for-many-active-traders-on-coinbase-advanced)).
+Maker and taker are defined
+[here](https://help.coinbase.com/en/coinbase/trading-and-funding/advanced-trade/advanced-trade-fees).
+The charge is `ceil(notional * bps / 10000)` quote atoms, so the drag is
+not rounded away. BTC-USD is not a stablecoin pair, and this account has
+no volume. The queue rule, the delay, and the train split are in
+[DESIGN.md](docs/DESIGN.md#backtest). The short version: a resting order
+fills only after it is active and the touch trades strictly through its
+price. A size cut while that price is still the touch is not a fill.
+There is no trade tape, so a through can be cancels, and the fill is the
+whole clip. Both of those lean optimistic. The timing rule leans the
+other way.
+
+The split is the midpoint of the first and last live receive time. The
+tuner stops before that record is applied. The grid is 50, 100, 200, 400,
+600 thousandths, the maker threshold is half, and a tie keeps the smaller
+one. The held-out run is a new account. The headline delay is 10 ms,
+picked before the sweep as a round number between the 2.4 ms TCP connect
+and the 20 ms TLS handshake from the M3 note. It is not the 20 µs
+wire-to-book median, and it was not chosen because it made money.
+
+The published run is Clang 18.1.3 `-O3 -DNDEBUG`, which is the
+`clang-release` preset. It is not `-march=native`. That flag is on the M2
+numbers and not on this one.
+
+### Held-out result, 10 ms
+
+The tuner saw only the first 89.900071858 seconds. Every threshold lost
+money there. The least bad was 600, so that is the one that was frozen.
+
+| Take threshold | Train pnl |
+|---:|---:|
+| 0.050 | −5.92026134 |
+| 0.100 | −5.92026134 |
+| 0.200 | −5.15165300 |
+| 0.400 | −4.47012971 |
+| 0.600 | **−3.32278093** |
+
+Quote units are USD. The atoms are in `bench-results/m4-run.txt`.
+
+Out of sample, the next 89.900071858 seconds, 1,707 records, threshold
+0.600 / 0.300, delay 10 ms:
+
+| | |
+|---|---:|
+| PnL | **−3.94486025** |
+| Fees | 3.95143575 |
+| PnL with fees added back | +0.00657550 |
+| Turnover | 441.156499 |
+| Fills | 93 (1 maker, 92 taker) |
+| Closes that reduced inventory | 46 |
+| Of those, profitable after fees | 0 |
+| Ending base | 0 |
+| Ending mid | 47449.995 |
+| Gaps | 0 |
+
+Adding the fees back is exact: −394,486,025 + 395,143,575 = 657,550 atoms.
+The book was flat to well under a cent before fees, and the fees were the
+loss. A round trip that crosses twice pays 180 bps at this tier. The touch
+on this capture was one cent, about 0.2 bps. Zero winning closes is what
+that fee does to this signal. It is not a sign that the next sample would
+be different. It is a sign that this signal, on this sample, did not clear
+0.90%.
+
+The per-second mark-to-market changes, 89 of them, had mean −4.33671e6
+atoms and sample standard deviation 5.97979e6. The ratio is −0.725 and the
+t-stat is −6.84. That is not an annualized Sharpe. It is a minute and a
+half of fee bleed, and it is not in the digest.
+
+Digest, held-out, 10 ms:
+`f515c52a36205467b4de73014796355fc8609d4b58b02f0c04bd39755975640e`
+
+### Latency
+
+Median time between live records on this capture is 49.883276 ms. A
+simulated delay of 20 µs, 1 ms, or 10 ms all land on the same next record,
+so those three rows match. The sample cannot resolve them. Zero delay
+fills on the decision record and is 196,018 atoms (−$0.00196018) less bad.
+At 100 ms and at 1 s the strategy trades less and therefore pays less.
+It does not start making money. The pre-fee residual stays under a cent
+at every row. The chart is the held-out pnl. The dark bar is the
+pre-specified 10 ms row. Nothing in the sweep was used to pick it.
+
+![Held-out PnL against simulated latency](docs/charts/m4-latency-sweep.svg)
+
+| One-way delay | PnL | Fills | Fees |
+|---|---:|---:|---:|
+| 0 | −3.94290007 | 93 | 3.95143157 |
+| 20 µs | −3.94486025 | 93 | 3.95143575 |
+| 1 ms | −3.94486025 | 93 | 3.95143575 |
+| 10 ms | **−3.94486025** | 93 | 3.95143575 |
+| 100 ms | −3.43387996 | 81 | 3.43914846 |
+| 1 s | −1.74951781 | 41 | 1.75041331 |
+
+### The short fixture
+
+Same rule on `fixtures/coinbase/btc-usd-level2.llf3`. The held-out half is
+0.901067728 seconds, 20 records. Threshold 0.600 again, because the train
+half also lost money at every grid point and 600 lost the least
+(−$0.04263492). Held-out pnl **−$0.21444459**, fees $0.21598809, five
+taker fills, two closes, no wins, ending flat. Digest
+`1ff251ccec0541735e16bfae0b6962ba94eabe47b90813ee9e3e18adfc88f875`.
+One second of delay is longer than that half, so the 1 s row is zero
+fills and zero pnl. There is one per-second sample, so there is no
+Sharpe-like number.
+
+### Logistic comparison
+
+A logistic regression on imbalance and spread, fit only on the train half
+of the long file, was worse out of sample: **−$5.07521380**, fees
+$5.08043030, turnover $564.492196, 119 taker fills, 59 closes, no wins.
+The horizon is 20 records, the step count is 400, the learning rate is
+0.05, and the probability cuts are 0.55 / 0.45 and 0.52 / 0.48. None of
+those were searched. The fit is `double`, so this figure is the Clang
+`-O3` binary above and is not the locked digest. A different compiler can
+move the weights. Inference is in the C++ binary. Python draws the chart
+and does not run at replay time.
 
 ## Roadmap
 
@@ -700,7 +868,7 @@ intended-send time, and not at the exchange. That number is in
 | M1 | Book, reference book, differential fuzz, replay, CI, harness adapter | this tree |
 | M2 | Harness conformance for the runs in Results, open-loop p50/p99/p99.9, fast vs `std::map`, charts | this tree |
 | M3 | Coinbase Advanced Trade level2, gap resync, L2 book, SPSC ring ([DESIGN.md](docs/DESIGN.md#spsc-ring)), binary log, wire-to-book on one 900-second BTC-USD run | this tree |
-| M4 | Deterministic replay of that log into a backtest of an order-book-imbalance strategy, with fees and a latency model. A small in-process ML signal is the stretch and the first thing to cut | not started |
+| M4 | Deterministic replay of the level2 log into an imbalance backtest, with Intro-tier fees, a delay, and a last-in-queue fill rule. The logistic comparison is in the same section and lost more | this tree |
 | M5 | gRPC order gateway, Docker, charts in this README. A FIX 4.2 subset is the stretch | not started |
 
 ## Limitations
@@ -744,6 +912,19 @@ intended-send time, and not at the exchange. That number is in
 - p99.9 and the maximum on this KVM guest move around. The feed histogram
   uses the same bucket edges as the M2 recorder, so a percentile can sit
   above the exact maximum.
+- The backtest is one 179.8-second BTC-USD recording and the shorter M3
+  fixture. Both held-out runs lost money after the Intro taker fee. That
+  is not a claim about any other day, product, or fee tier.
+- There is no trade tape. A resting fill requires the touch to trade
+  through the limit, and the fill is the whole clip. A through can be
+  cancels. Size cuts at the touch are not fills.
+- The account is spot, one clip of base plus cash for two clips at the
+  ask. It cannot naked short. One order is in flight.
+- Delays shorter than the median record gap (49.9 ms on the long file)
+  land on the same next record. The flat part of the latency chart is
+  that fact.
+- The logistic number is `double` gradient descent in the Clang `-O3`
+  binary. It is not the locked digest.
 
 ## License
 

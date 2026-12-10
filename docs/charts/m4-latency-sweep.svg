@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="460" viewBox="0 0 760 460">
+<rect width="100%" height="100%" fill="#fafaf9"/>
+<text x="72.0" y="28.0" font-size="16" text-anchor="start" fill="#1c1917" font-family="ui-sans-serif, sans-serif">Out-of-sample PnL against simulated latency</text>
+<text x="72.0" y="48.0" font-size="12" text-anchor="start" fill="#57534e" font-family="ui-sans-serif, sans-serif">BTC-USD, threshold frozen on the first half. 10 ms is the pre-specified row.</text>
+<line x1="72" y1="90.3" x2="736" y2="90.3" stroke="#a8a29e" stroke-width="1"/>
+<text x="64.0" y="94.3" font-size="11" text-anchor="end" fill="#57534e" font-family="ui-sans-serif, sans-serif">0</text>
+<line x1="72" y1="388.0" x2="736" y2="388.0" stroke="#e7e5e4" stroke-width="1"/>
+<text x="64.0" y="392.0" font-size="11" text-anchor="end" fill="#57534e" font-family="ui-sans-serif, sans-serif">-4.5</text>
+<line x1="72" y1="280.0" x2="736" y2="280.0" stroke="#e7e5e4" stroke-width="1"/>
+<text x="64.0" y="284.0" font-size="11" text-anchor="end" fill="#57534e" font-family="ui-sans-serif, sans-serif">-2.9</text>
+<line x1="72" y1="172.0" x2="736" y2="172.0" stroke="#e7e5e4" stroke-width="1"/>
+<text x="64.0" y="176.0" font-size="11" text-anchor="end" fill="#57534e" font-family="ui-sans-serif, sans-serif">-1.2</text>
+<line x1="72" y1="64.0" x2="736" y2="64.0" stroke="#e7e5e4" stroke-width="1"/>
+<text x="64.0" y="68.0" font-size="11" text-anchor="end" fill="#57534e" font-family="ui-sans-serif, sans-serif">0.4</text>
+<rect x="96.3" y="90.3" width="62.0" height="258.8" fill="#be123c"/>
+<text x="127.3" y="363.0" font-size="11" text-anchor="middle" fill="#1c1917" font-family="ui-sans-serif, sans-serif">-3.94</text>
+<text x="127.3" y="424.0" font-size="12" text-anchor="middle" fill="#1c1917" font-family="ui-sans-serif, sans-serif">0</text>
+<rect x="207.0" y="90.3" width="62.0" height="258.9" fill="#be123c"/>
+<text x="238.0" y="363.2" font-size="11" text-anchor="middle" fill="#1c1917" font-family="ui-sans-serif, sans-serif">-3.94</text>
+<text x="238.0" y="424.0" font-size="12" text-anchor="middle" fill="#1c1917" font-family="ui-sans-serif, sans-serif">20 µs</text>
+<rect x="317.7" y="90.3" width="62.0" height="258.9" fill="#be123c"/>
+<text x="348.7" y="363.2" font-size="11" text-anchor="middle" fill="#1c1917" font-family="ui-sans-serif, sans-serif">-3.94</text>
+<text x="348.7" y="424.0" font-size="12" text-anchor="middle" fill="#1c1917" font-family="ui-sans-serif, sans-serif">1 ms</text>
+<rect x="428.3" y="90.3" width="62.0" height="258.9" fill="#9f1239"/>
+<text x="459.3" y="363.2" font-size="11" text-anchor="middle" fill="#1c1917" font-family="ui-sans-serif, sans-serif">-3.94</text>
+<text x="459.3" y="424.0" font-size="12" text-anchor="middle" fill="#1c1917" font-family="ui-sans-serif, sans-serif">10 ms</text>
+<rect x="539.0" y="90.3" width="62.0" height="225.4" fill="#be123c"/>
+<text x="570.0" y="329.6" font-size="11" text-anchor="middle" fill="#1c1917" font-family="ui-sans-serif, sans-serif">-3.43</text>
+<text x="570.0" y="424.0" font-size="12" text-anchor="middle" fill="#1c1917" font-family="ui-sans-serif, sans-serif">100 ms</text>
+<rect x="649.7" y="90.3" width="62.0" height="114.8" fill="#be123c"/>
+<text x="680.7" y="219.1" font-size="11" text-anchor="middle" fill="#1c1917" font-family="ui-sans-serif, sans-serif">-1.75</text>
+<text x="680.7" y="424.0" font-size="12" text-anchor="middle" fill="#1c1917" font-family="ui-sans-serif, sans-serif">1 s</text>
+<text x="380.0" y="444.0" font-size="12" text-anchor="middle" fill="#44403c" font-family="ui-sans-serif, sans-serif">Simulated one-way order delay</text>
+<text x="18" y="230" font-size="12" fill="#44403c" font-family="ui-sans-serif, sans-serif" transform="rotate(-90 18,230)" text-anchor="middle">Held-out PnL (USD)</text>
+</svg>
