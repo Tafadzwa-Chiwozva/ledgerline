@@ -1,0 +1,14 @@
+services:
+  gateway:
+    build: .
+    image: ledgerline:m5
+    ports:
+      - "50051:50051"
+  demo:
+    image: ledgerline:m5
+    profiles: ["demo"]
+    entrypoint: ["/opt/ledgerline/demo.sh"]
+  live:
+    image: ledgerline:m5
+    profiles: ["live"]
+    entrypoint: ["ledgerline-feed", "--product", "BTC-USD", "--duration", "30"]

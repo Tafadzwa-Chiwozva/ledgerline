@@ -1,0 +1,53 @@
+signal obi
+take_milli 200
+make_milli 100
+split_ns 12889672718935
+train_pnl_atoms -945530433
+train_pnl_quote -9.45530433
+capture_first_ns 12050272805937
+capture_last_ns 13729072631934
+capture_live_events 33805
+median_gap_ns 49681377
+train_grid 50 -945889708
+train_grid 100 -947590969
+train_grid 200 -945530433
+train_grid 400 -948201648
+train_grid 600 -948363981
+latency_ns 10000000
+maker_bps 50 taker_bps 90
+oos
+  ok 1
+  pnl_atoms -945280600
+  pnl_quote -9.452806
+  fees_atoms 943872850
+  fees_quote 9.4387285
+  turnover_atoms 105294348600
+  turnover_quote 1052.943486
+  fills 223 maker 2 taker 221
+  closes 111 wins 0
+  end_base 0
+  end_mid 47478.575
+  gaps 0
+  records 33807
+  window_events 16887
+  first_ns 12050272805937 last_ns 13729072631934
+  second_samples 840
+  second_mean_atoms -1.12028e+06
+  second_std_atoms 3.71426e+06
+  second_mean_over_std -0.301614
+  second_t -8.74161
+  digest 720be8793195a5f868ca388c40cfe029f46425301b6c0ce24ea10d7f046e3b6f
+fee_sweep frozen_take 200 frozen_make 100 split_ns 12889672718935
+fee Intro pnl_atoms -945280600 fees_atoms 943872850 fills 223
+fee Advanced1 pnl_atoms -949661982 fees_atoms 948794732 fills 269
+fee Advanced2 pnl_atoms -943861758 fees_atoms 946909508 fills 669
+fee Advanced3 pnl_atoms -715184146 fees_atoms 721175446 fills 1018
+fee VIP1 pnl_atoms -542628420 fees_atoms 550733220 fills 1166
+fee VIP2 pnl_atoms -355411019 fees_atoms 364404069 fills 1285
+fee VIP3 pnl_atoms -294235416 fees_atoms 303228466 fills 1285
+fee VIP4 pnl_atoms -233438448 fees_atoms 242431498 fills 1285
+fee VIP5 pnl_atoms -172830776 fees_atoms 181823826 fills 1285
+fee VIP6 pnl_atoms -142526853 fees_atoms 151519903 fills 1285
+fee VIP7 pnl_atoms -127374958 fees_atoms 136368008 fills 1285
+fee VIP8 pnl_atoms -112223006 fees_atoms 121216056 fills 1285
+fee Zero pnl_atoms 8993050 fees_atoms 0 fills 1285

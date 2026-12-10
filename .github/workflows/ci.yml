@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install packages
-        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++ libssl-dev zlib1g-dev
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++ pkg-config libssl-dev zlib1g-dev libgrpc++-dev protobuf-compiler protobuf-compiler-grpc
       - name: Configure
         run: cmake --preset gcc-debug -DLEDGERLINE_BUILD_BENCH=OFF -DLEDGERLINE_BUILD_FUZZ=OFF
       - name: Build
@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install packages
-        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++ g++-14 clang libssl-dev zlib1g-dev
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++ g++-14 clang pkg-config libssl-dev zlib1g-dev libgrpc++-dev protobuf-compiler protobuf-compiler-grpc
       - name: Configure
         run: cmake --preset clang-debug -DLEDGERLINE_BUILD_BENCH=OFF -DLEDGERLINE_BUILD_FUZZ=OFF
       - name: Build
@@ -41,7 +41,7 @@ jobs:
       - name: Install packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ g++-14 clang libssl-dev zlib1g-dev
+          sudo apt-get install -y cmake ninja-build g++ g++-14 clang pkg-config libssl-dev zlib1g-dev libgrpc++-dev protobuf-compiler protobuf-compiler-grpc
           ver=$(clang++ -dumpversion | cut -d. -f1)
           sudo apt-get install -y "libclang-rt-${ver}-dev"
       - name: Configure
@@ -75,7 +75,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install packages
-        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++ g++-14 clang libssl-dev zlib1g-dev
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++ g++-14 clang pkg-config libssl-dev zlib1g-dev libgrpc++-dev protobuf-compiler protobuf-compiler-grpc
       - name: Configure
         run: cmake --preset clang-release -DLEDGERLINE_BUILD_FUZZ=OFF
       - name: Build
@@ -91,7 +91,7 @@ jobs:
       - name: Install packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ g++-14 clang libssl-dev zlib1g-dev
+          sudo apt-get install -y cmake ninja-build g++ g++-14 clang pkg-config libssl-dev zlib1g-dev libgrpc++-dev protobuf-compiler protobuf-compiler-grpc
           ver=$(clang++ -dumpversion | cut -d. -f1)
           sudo apt-get install -y "libclang-rt-${ver}-dev"
       - name: Configure
@@ -100,3 +100,18 @@ jobs:
         run: cmake --build --preset tsan
       - name: Test
         run: ctest --preset tsan
+
+  image:
+    name: docker image
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker build -t ledgerline:m5 .
+      - name: Demo
+        run: |
+          docker run --rm --entrypoint ledgerline-replay ledgerline:m5 \
+            --ticks 1000 --orders 100 --max-id 100 /opt/ledgerline/examples/demo.txt
+          docker run --rm --entrypoint ledgerline-backtest ledgerline:m5 \
+            --replay /opt/ledgerline/fixtures/coinbase/btc-usd-level2.llf3 \
+            --product BTC-USD --latency-ns 10000000 --qty 0.0001 --levels 1

@@ -223,7 +223,9 @@ bool fillOrder(Account& account, const BacktestConfig& cfg, const Working& order
     if (notional <= 0) {
         return false;
     }
-    const std::int64_t fee = feeAtoms(notional, maker ? cfg.makerBps : cfg.takerBps);
+    const int ppm = maker ? cfg.makerPpm : cfg.takerPpm;
+    const std::int64_t fee = ppm >= 0 ? feeAtomsPpm(notional, ppm)
+                                      : feeAtoms(notional, maker ? cfg.makerBps : cfg.takerBps);
     if (order.buy) {
         if (account.base + qty > account.initialBase * 2) {
             return false;
@@ -495,6 +497,10 @@ RunResult execute(const std::string& path, const BacktestConfig& cfg, const Sign
     addLine(sha, "make_milli " + std::to_string(cfg.makeMilli));
     addLine(sha, "maker_bps " + std::to_string(cfg.makerBps));
     addLine(sha, "taker_bps " + std::to_string(cfg.takerBps));
+    if (cfg.makerPpm >= 0 || cfg.takerPpm >= 0) {
+        addLine(sha, "maker_ppm " + std::to_string(cfg.makerPpm));
+        addLine(sha, "taker_ppm " + std::to_string(cfg.takerPpm));
+    }
     addLine(sha, "from " + std::to_string(cfg.decisionFrom));
     addLine(sha, "until " + std::to_string(cfg.decisionUntil));
     for (const FillEvent& event : out.stats.events) {
@@ -583,6 +589,22 @@ std::int64_t feeAtoms(std::int64_t notional, int bps) noexcept {
 #endif
     const auto raw = static_cast<__int128>(notional) * static_cast<__int128>(bps);
     const auto fee = static_cast<std::int64_t>((raw + 9999) / 10000);
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+    return fee;
+}
+
+std::int64_t feeAtomsPpm(std::int64_t notional, int ppm) noexcept {
+    if (notional <= 0 || ppm <= 0) {
+        return 0;
+    }
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpedantic"
+#endif
+    const auto raw = static_cast<__int128>(notional) * static_cast<__int128>(ppm);
+    const auto fee = static_cast<std::int64_t>((raw + 999999) / 1000000);
 #if defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif

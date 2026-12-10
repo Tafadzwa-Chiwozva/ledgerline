@@ -12,7 +12,7 @@ void usage() {
     std::cerr << "usage: ledgerline-backtest --replay PATH [--product BTC-USD]\n"
                  "                           [--latency-ns N] [--qty 0.0001] [--levels 1]\n"
                  "                           [--maker-bps 50] [--taker-bps 90]\n"
-                 "                           [--csv PATH] [--logistic]\n";
+                 "                           [--csv PATH] [--logistic] [--fee-sweep PATH]\n";
 }
 
 bool argValue(int argc, char** argv, int& i, const char* flag, std::string& out) {
@@ -65,6 +65,7 @@ void printRun(const char* title, const ledgerline::BacktestStats& stats) {
 int main(int argc, char** argv) {
     std::string replay;
     std::string csv;
+    std::string feeSweep;
     ledgerline::BacktestConfig config;
     bool logistic = false;
 
@@ -89,6 +90,8 @@ int main(int argc, char** argv) {
             config.takerBps = std::stoi(value);
         } else if (argValue(argc, argv, i, "--csv", value)) {
             csv = value;
+        } else if (argValue(argc, argv, i, "--fee-sweep", value)) {
+            feeSweep = value;
         } else if (std::string(argv[i]) == "--logistic") {
             logistic = true;
         } else if (std::string(argv[i]) == "--help") {
@@ -155,6 +158,64 @@ int main(int argc, char** argv) {
                 << row.makerFills << ',' << row.takerFills << ',' << row.digest << '\n';
             std::cout << "sweep " << latency << " pnl_atoms " << row.pnl << " fills " << row.fills
                       << '\n';
+        }
+    }
+
+    if (!feeSweep.empty()) {
+        // Advanced VIP spot table, fetched 2026-12-10 from
+        // https://www.coinbase.com/advanced-vip
+        // Intro matches the US entry rate in the 16 September 2026 post.
+        // ppm is parts per million of notional (0.5000% = 5000).
+        struct Tier {
+            const char* name;
+            int makerPpm;
+            int takerPpm;
+        };
+        const Tier tiers[] = {
+            {"Intro", 5000, 9000},
+            {"Advanced1", 3500, 7500},
+            {"Advanced2", 1500, 3000},
+            {"Advanced3", 1000, 1500},
+            {"VIP1", 600, 1000},
+            {"VIP2", 400, 600},
+            {"VIP3", 100, 500},
+            {"VIP4", 0, 400},
+            {"VIP5", 0, 300},
+            {"VIP6", 0, 250},
+            {"VIP7", 0, 225},
+            {"VIP8", 0, 200},
+            {"Zero", 0, 0},
+        };
+        std::ofstream out(feeSweep);
+        if (!out) {
+            std::cerr << "cannot write " << feeSweep << '\n';
+            return 1;
+        }
+        out << "name,maker_ppm,taker_ppm,pnl_atoms,fees_atoms,turnover_atoms,fills,closes,wins,"
+               "digest\n";
+        std::cout << "fee_sweep frozen_take " << tuned.takeMilli << " frozen_make "
+                  << tuned.makeMilli << " split_ns " << tuned.splitNs << '\n';
+        for (const Tier& tier : tiers) {
+            ledgerline::BacktestConfig trial = config;
+            trial.signal = "obi";
+            trial.takeMilli = tuned.takeMilli;
+            trial.makeMilli = tuned.makeMilli;
+            trial.decisionFrom = tuned.splitNs;
+            trial.decisionUntil = UINT64_MAX;
+            trial.makerBps = 0;
+            trial.takerBps = 0;
+            trial.makerPpm = tier.makerPpm;
+            trial.takerPpm = tier.takerPpm;
+            const ledgerline::BacktestStats row = ledgerline::runBacktest(replay, trial);
+            if (!row.ok) {
+                std::cerr << "fee sweep failed at " << tier.name << ": " << row.reason << '\n';
+                return 1;
+            }
+            out << tier.name << ',' << tier.makerPpm << ',' << tier.takerPpm << ',' << row.pnl
+                << ',' << row.fees << ',' << row.turnover << ',' << row.fills << ',' << row.closes
+                << ',' << row.winningCloses << ',' << row.digest << '\n';
+            std::cout << "fee " << tier.name << " pnl_atoms " << row.pnl << " fees_atoms "
+                      << row.fees << " fills " << row.fills << '\n';
         }
     }
 
