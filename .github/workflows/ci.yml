@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install packages
-        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++ libssl-dev zlib1g-dev
       - name: Configure
         run: cmake --preset gcc-debug -DLEDGERLINE_BUILD_BENCH=OFF -DLEDGERLINE_BUILD_FUZZ=OFF
       - name: Build
@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install packages
-        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++ g++-14 clang
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++ g++-14 clang libssl-dev zlib1g-dev
       - name: Configure
         run: cmake --preset clang-debug -DLEDGERLINE_BUILD_BENCH=OFF -DLEDGERLINE_BUILD_FUZZ=OFF
       - name: Build
@@ -41,7 +41,7 @@ jobs:
       - name: Install packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ g++-14 clang
+          sudo apt-get install -y cmake ninja-build g++ g++-14 clang libssl-dev zlib1g-dev
           ver=$(clang++ -dumpversion | cut -d. -f1)
           sudo apt-get install -y "libclang-rt-${ver}-dev"
       - name: Configure
@@ -59,7 +59,7 @@ jobs:
       - name: Install packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ g++-14 clang
+          sudo apt-get install -y cmake ninja-build g++ g++-14 clang libssl-dev zlib1g-dev
           ver=$(clang++ -dumpversion | cut -d. -f1)
           sudo apt-get install -y "libclang-rt-${ver}-dev"
       - name: Configure
@@ -75,10 +75,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install packages
-        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++ g++-14 clang
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++ g++-14 clang libssl-dev zlib1g-dev
       - name: Configure
         run: cmake --preset clang-release -DLEDGERLINE_BUILD_FUZZ=OFF
       - name: Build
         run: cmake --build --preset clang-release
       - name: Test
         run: ctest --preset clang-release
+
+  tsan:
+    name: tsan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ g++-14 clang libssl-dev zlib1g-dev
+          ver=$(clang++ -dumpversion | cut -d. -f1)
+          sudo apt-get install -y "libclang-rt-${ver}-dev"
+      - name: Configure
+        run: cmake --preset tsan -DLEDGERLINE_BUILD_BENCH=OFF -DLEDGERLINE_BUILD_FUZZ=OFF -DLEDGERLINE_BUILD_ADAPTER=OFF
+      - name: Build
+        run: cmake --build --preset tsan
+      - name: Test
+        run: ctest --preset tsan

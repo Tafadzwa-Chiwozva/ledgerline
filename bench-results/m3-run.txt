@@ -1,0 +1,6 @@
+command: ledgerline-feed --product BTC-USD --duration 900 --csv bench-results/m3-latency.csv
+binary: clang 18.1.3 -O3 -DNDEBUG
+start: 2026-12-10T14:51:27Z
+end: 2026-12-10T15:07:34Z
+record: no
+live=1 bid=47575.19 ask=47575.2 messages=16659 l2=15839 heartbeats=818 snapshots=1 updates=15838 gaps=0 resyncs=0 malformed=0 duplicates=0 reorders=0 crossed=0 disconnects=0 overflows=0 reconnects=0 bid_levels=11338 ask_levels=27050 last_seq=16658 max_frame=4265456 wire_samples=15838

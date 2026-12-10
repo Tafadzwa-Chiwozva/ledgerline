@@ -240,29 +240,144 @@ quantities. A gateway would cap size.
 The GTC-when-the-pool-is-empty reject can refuse an order that would have
 fully filled. Market+GTC does not rest.
 
-## M3: the SPSC argument this file does not yet prove
+## Market-data book
 
-M3 adds a single-producer single-consumer ring from a network thread to the
-book thread. The argument that has to be written down with the code, not
-before it:
+`L2Book` is not `OrderBook`. The matching engine is order-level: an order id,
+FIFO, and a dense 4-byte tick index over a window the harness keeps small.
+A Coinbase level2 book has none of that. `new_quantity` is the absolute size
+at a price, there is no order id, and a BTC-USD snapshot runs from pennies to
+six figures. A 4-byte index over that span, at the 1e-8 scale the parser uses,
+is not a cache-resident structure. It is a sparse array with a huge empty
+middle. The feed is also hundreds of messages per second, not the millions the
+tick index was built for. Two `std::map`s match the data: bids ordered by
+`std::greater`, asks ascending, price and quantity as `int64` scaled by 1e8.
+Best bid is `begin()` on the bid map. Best ask is `begin()` on the ask map.
+A locked book (`best bid >= best ask`) is treated as crossed and is an anomaly.
 
-- One producer owns the write index. One consumer owns the read index. Those
-  two indexes sit on separate cache lines so the producer's store does not
-  bounce the consumer's line.
-- The producer writes the slot, then publishes the write index with a release
-  store. The consumer acquire-loads the write index, then reads the slot.
-  That pairs, in the C++ memory model, so the slot writes happen-before the
-  consumer's reads. `memory_order_seq_cst` is not required for that pair.
-- The empty/full test is the other direction: the consumer's release store of
-  the read index must be visible to the producer's acquire load, or the
-  producer will observe a stale full ring and drop or spin forever.
-- A relaxed load of the other side's index is a data race if the other side
-  stores non-atomically, even if the architecture would usually make the
-  aligned word visible. "It works on x86" is not the argument. The indexes
-  are `std::atomic` with the orders above, or the ring is wrong.
-- Capacity is a power of two so the indexes can wrap with a mask. The slot
-  itself is not torn: a single producer writes a slot only while it owns it,
-  and does not reuse it until the consumer has published a read index past it.
+More than eight non-zero fractional digits is a parse failure. The parser does
+not round.
 
-Until that ring exists, there is nothing to prove. The list above is the
-obligation, not the proof.
+## SPSC ring
+
+`SpscRing<T, Capacity>` in `include/ledgerline/spsc_ring.hpp` is the queue
+from the IXWebSocket callback thread to the book thread. The live queue is
+`SpscRing<Frame, 8192>`. `Frame` is trivially copyable: a kind, two
+timestamps, a size, and a `char*` the consumer `free`s. The pointer is the
+slot payload. The bytes it points at are not in the ring.
+
+`T` must be trivially copyable. `Capacity` must be a power of two and at
+least 2. The indexes are `uint64_t` counters, not wrapped positions, so a
+full ring holds `Capacity` frames. Empty is `read == write`. Full is
+`write - read == Capacity`. The capacity-2 test fills both slots. One slot
+is not held back.
+
+`write_` and `read_` are `alignas(64) std::atomic<uint64_t>`. The slot array
+is also `alignas(64)`, so it does not share a line with `read_`. A store of
+one index does not bounce the line the other thread is spinning on. Nothing
+here uses `memory_order_seq_cst`.
+
+`tryPush`, in the order the function runs:
+
+1. `write_.load(relaxed)`. Only the producer stores `write_`. The relaxed
+   load is of this thread's own counter. The later operations in `tryPush`
+   are sequenced after it.
+2. `read_.load(acquire)`. This is the other thread's counter.
+3. If `w - r == Capacity`, return false. The producer does not write a slot.
+4. `slots_[w & mask] = item`. The mask is `Capacity - 1`.
+5. `write_.store(w + 1, release)`.
+
+`tryPop`:
+
+1. `read_.load(relaxed)`. Only the consumer stores `read_`.
+2. `write_.load(acquire)`.
+3. If `r == w`, return false.
+4. `out = slots_[r & mask]`.
+5. `read_.store(r + 1, release)`.
+
+The publication edge is steps 4–5 of `tryPush` with step 2 of `tryPop`. The
+slot assignment is sequenced-before the release store of `write_`. If the
+consumer's acquire load observes that store, the load synchronizes-with the
+store, and the slot write happens-before the consumer's read of the slot.
+That is the C++ rule this code relies on. A release store and an acquire
+load are enough. `seq_cst` would add a total order the algorithm does not
+use.
+
+The reuse edge is the other way. The consumer's read of the slot is
+sequenced-before its release store of `read_`. The producer's acquire load
+of `read_` synchronizes-with that store when it observes it. The consumer
+has finished with the slot before the producer writes it again. If that
+load were relaxed, the producer could see a stale `read_`, treat the ring
+as full, and drop, or — if it ignored the full check — overwrite a slot the
+consumer is still reading. The acquire is the check that prevents both.
+
+A relaxed load of the other side's index would also be a data race if that
+index were a plain `uint64_t`. Both indexes are `std::atomic`. The argument
+is the memory model, not "x86 will usually make an aligned store visible."
+The same orders are what make the ring correct on a machine that is not
+TSO.
+
+The producer owns a slot only while `write - read` has not yet covered it.
+It does not read a slot the consumer owns, and the consumer does not write
+one. A `Frame` is copied as a value. There is no torn write of the pointer:
+one producer stores the slot, then publishes, and does not store it again
+until the consumer's release has been observed.
+
+On a failed `tryPush` of a market-data frame the callback `free`s the bytes
+and increments `overflows`. It does not call `socket.stop()` from the
+callback. The dropped frame's `sequence_num` will not be applied, so the
+next frame is a gap and the controller clears the book. A local drop is not
+a silent divergence. `malloc` and `free` sit outside the ring. The ring is
+the lock-free part. The allocator is not.
+
+The stress test is `SpscRing.StressPreservesOrder`: one producer thread, the
+test thread as consumer, 200,000 `uint64_t` values, capacity 1024. CI runs
+it under TSan as well as the ordinary builds. TSan is not combined with
+ASan.
+
+## Feed sequence and resync
+
+`sequence_num` is one counter for the connection. Heartbeats, subscription
+acks, and `l2_data` all advance it. A counter kept only on `l2_data` would
+see a heartbeat as a gap. The counter resets in `onDisconnect`, which runs
+when the book thread observes a disconnect frame. A resubscribe does not
+reset it. Unsubscribe then subscribe is a new snapshot on the same
+connection, not a new connection.
+
+The book thread is the only caller of `FeedController`. On a jump
+(`sequence > last + 1`) the counter moves to the received value, `gaps`
+increments, and the book is cleared unless that same envelope is a level2
+snapshot. A snapshot is a full replace. Applying it is the recovery, and
+the gap is still counted. An update that jumps is not applied. The book is
+cleared, `live` is false, and one resubscribe is requested.
+`resyncOutstanding` suppresses a second request until a snapshot installs.
+Updates while the book is not live increment `ignoredWhileStale` and do not
+change a level.
+
+A duplicate (`sequence == last`) and an older sequence are not applied.
+The book stays live. Those are flags, not resyncs.
+
+A malformed envelope, a negative price or size, a snapshot whose levels do
+not match the last write at each price, or a crossed book clears the book
+and asks for the same resubscribe. `levelsMatch` checks that the last
+`new_quantity` for each price is the quantity in the book and that the
+count of positive levels equals `bidLevels + askLevels`.
+
+## Wire-to-book clock
+
+The clock is `CLOCK_MONOTONIC`. `recvNs` is taken at the start of the copy
+out of the IX callback buffer. `enqueueNs` is taken after `memcpy`. The book
+thread stamps dequeue, the return from the JSON parse, and the return from
+`FeedController::onEnvelope`.
+
+- wire = applied − recv
+- queue = dequeue − enqueue (time in the ring, not the copy)
+- parse = parsed − dequeue
+- apply = applied − parsed
+
+The three parts do not add up to wire. The remainder is the copy and the
+time between the copy and a successful push. Samples are kept only when the
+five timestamps are monotonic. Snapshots are a separate histogram. One
+multi-megabyte snapshot would otherwise own `max`. Heartbeats are not
+book updates and are not recorded. The histogram is the M2 recorder: exact
+nanoseconds below 256, then 128 buckets per power of two. A percentile is
+the inclusive upper edge of its bucket. p100 is the exact maximum.

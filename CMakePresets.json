@@ -155,6 +155,10 @@
         {
             "name": "fuzz",
             "configurePreset": "fuzz"
+        },
+        {
+            "name": "tsan",
+            "configurePreset": "tsan"
         }
     ],
     "testPresets": [
@@ -203,6 +207,13 @@
         {
             "name": "clang-release",
             "configurePreset": "clang-release",
+            "output": {
+                "outputOnFailure": true
+            }
+        },
+        {
+            "name": "tsan",
+            "configurePreset": "tsan",
             "output": {
                 "outputOnFailure": true
             }

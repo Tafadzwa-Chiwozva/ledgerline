@@ -93,6 +93,47 @@ if(LEDGERLINE_BUILD_BENCH)
     FetchContent_MakeAvailable(benchmark)
 endif()
 
+# Coinbase feed. Built for tests and the CLI. The fuzzer leaves both off so it
+# does not fetch simdjson or IXWebSocket.
+if(LEDGERLINE_BUILD_TESTS OR LEDGERLINE_BUILD_TOOLS)
+    FetchContent_Declare(
+        simdjson
+        GIT_REPOSITORY https://github.com/simdjson/simdjson.git
+        GIT_TAG v3.13.0
+        GIT_SHALLOW TRUE
+    )
+    set(SIMDJSON_DEVELOPER_MODE OFF CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(simdjson)
+
+    FetchContent_Declare(
+        ixwebsocket
+        GIT_REPOSITORY https://github.com/machinezone/IXWebSocket.git
+        GIT_TAG v11.4.5
+        GIT_SHALLOW TRUE
+    )
+    set(USE_TLS ON CACHE BOOL "" FORCE)
+    set(USE_OPEN_SSL ON CACHE BOOL "" FORCE)
+    set(BUILD_DEMO OFF CACHE BOOL "" FORCE)
+    set(IXWEBSOCKET_INSTALL OFF CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(ixwebsocket)
+
+    add_library(ledgerline_feed STATIC
+        src/feed_parse.cpp
+        src/feed_log.cpp
+    )
+    target_link_libraries(ledgerline_feed PUBLIC ledgerline PRIVATE simdjson)
+    target_compile_features(ledgerline_feed PUBLIC cxx_std_20)
+    # simdjson's headers trip -Wsign-conversion when included from our TU.
+    set_source_files_properties(src/feed_parse.cpp PROPERTIES
+        COMPILE_OPTIONS "-Wno-sign-conversion;-Wno-conversion;-Wno-old-style-cast;-Wno-format-nonliteral")
+
+    add_library(ledgerline_feed_live STATIC
+        src/coinbase_session.cpp
+    )
+    find_package(Threads REQUIRED)
+    target_link_libraries(ledgerline_feed_live PUBLIC ledgerline_feed PRIVATE ixwebsocket Threads::Threads)
+endif()
+
 # Tests
 if(LEDGERLINE_BUILD_TESTS)
     enable_testing()
