@@ -4,7 +4,7 @@ FROM ubuntu:24.04 AS build
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential ca-certificates clang cmake git ninja-build pkg-config \
-        libgrpc++-dev libssl-dev protobuf-compiler protobuf-compiler-grpc zlib1g-dev \
+        libgrpc++-dev libprotobuf-dev libssl-dev protobuf-compiler protobuf-compiler-grpc zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY . .
@@ -19,7 +19,7 @@ RUN cmake --preset clang-release \
 FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates libgrpc++1.51t64 libssl3 zlib1g \
+        ca-certificates libatomic1 libgrpc++1.51t64 libprotobuf32t64 libssl3 zlib1g \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /src/build/clang-release/tools/ledgerline-gateway /usr/local/bin/ledgerline-gateway
 COPY --from=build /src/build/clang-release/tools/ledgerline-load /usr/local/bin/ledgerline-load
