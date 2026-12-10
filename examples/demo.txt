@@ -1,0 +1,14 @@
+# A short script used by the replay tool and the determinism test.
+# Prices are integer ticks. S is the sell side.
+N 1 1 B 101 8 GTC
+N 2 2 B 100 5 GTC
+N 3 3 S 102 4 GTC
+N 4 4 S 101 3 IOC
+N 5 5 B 102 20 FOK
+N 6 6 B 102 6 GTC
+X 7 2
+M 8 1 100 4
+R 9 6 103 2
+X 10 6
+X 11 6
+MKT 12 7 S 10 IOC

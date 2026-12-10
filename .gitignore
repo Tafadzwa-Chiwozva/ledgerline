@@ -1,0 +1,45 @@
+# Build directories
+build/
+install/
+cmake-build-*/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Compile commands
+compile_commands.json
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Coverage
+*.gcda
+*.gcno
+*.gcov
+coverage/
+
+# Fuzz corpus and artifacts
+fuzz/corpus/
+fuzz/artifacts/
+crash-*
+leak-*
+timeout-*
+oom-*
+
+# Profiling
+*.prof
+perf.data
+perf.data.old
+flamegraph.svg
+
+# Generated docs
+docs/html/
+docs/latex/
+
+# Test artifacts
+Testing/
