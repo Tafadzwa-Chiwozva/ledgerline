@@ -26,9 +26,8 @@ Clang 18.1.3). Each row is a different experiment. The
 | Live BTC-USD, 900 s | 16,659 messages, 0 gaps. Wire-to-book on 15,838 updates: p50 19.6 µs, p99 76.8 µs, p99.9 142 µs. |
 | Held-out imbalance | 1,678.8 s log, 0 gaps. Intro tier **−$9.45280600**. VIP 8 **−$1.12223006**. Zero fees **+$0.08993050**. |
 | Gateway, localhost | 100,000 submits and 100,000 cancels, 0 failures, one RPC in flight. p50 39 µs, p99 3.83 ms, p99.9 3.96 ms. 1,966 rpc/s. |
-| v2 harness, this guest | PGO worst-case median **14.23M** msgs/s. Same-session `std::map` book **6.50M**. Ratio **2.19×**. Five reps, engines interleaved. The 3× target was missed. |
-| v2 service loop | PGO **22 ns**/op, packed book **28 ns**, v1 **33 ns**, map **45 ns**. Tight window, 2.5M messages, core 1. |
-| v2 open loop, 2M offered | PGO p50 **66 ns**, p99 **108 ns**, p99.9 **2,527 ns**. 399,500 samples. p99.9 moves on this guest. |
+| v2 harness, held-out profile | Median worst-case **14.48M** msgs/s across 5 scoring seeds (13.93–15.13). Map book **6.59M** (2.20×). lcv3 **10.75M**. PGO is ahead of lcv3 on all 5 seeds. Ten reps, engines rotated. The profile was not trained on these seeds. |
+| v2 service loop | Packed book **28 ns**, v1 **33 ns**, map **45 ns**. Tight window, 2.5M messages, core 1. A 22 ns PGO run of this loop was trained on the same seed-23 mix it measured. |
 
 ![Same-machine worst-case harness throughput](docs/charts/v2-head-to-head.svg)
 
@@ -1058,31 +1057,49 @@ zero fees, by $0.08993050. No published tier in this table breaks even.
 The sign change is between VIP 8 and a fee of zero. There is no
 interpolated rate.
 
-### v2, same machine
+### v2, held-out profile
 
-The M2 table above is unchanged. This section is a later run, on the same
-guest and the same harness commit, after the order node was packed to 32
-bytes and the fast `.so` was rebuilt with Clang PGO. Seed 23, count
-1,000,000, five scenarios, five repetitions. Engines rotated inside each
-repetition. Worst case is the lowest scenario median. Every cell in
-`bench-results/v2-h2h.csv` is `PASS` and `VALID`. The harness pinned the
-matcher to core 2 and the drainer to core 3.
+The M2 table above is unchanged. The headline below is a later run on the
+same guest and the same harness commit. The Clang profile was trained on
+five published seeds (`116116`, `1103584`, `1295991`, `1394335`, `1491242`),
+all five scenarios, and on nothing else. Those seeds are listed in
+`bench-results/v2-pgo-seeds.txt`. Scoring is seed 23 plus four other
+published seeds that were not in the training list (`1583889`, `1608599`,
+`2139141`, `2186144`). Count 1,000,000. Ten repetitions. Engines rotated
+inside each repetition. Worst case for a seed is the lowest scenario median.
+The number in the chart is the median of those five worst cases, and the
+bar label is the min and max across the five seeds.
 
-| Engine | Worst-case median (M msgs/s) | Scenario | Min–max of the five |
-|---|---:|---|---|
-| ledgerline v2, PGO | **14.23** | flash-crash | 12.57–19.97 |
-| lcv3 | 10.63 | swing-25 | 7.98–12.04 |
-| ledgerline v2, no PGO | 9.33 | flash-crash | 8.22–10.62 |
-| ledgerline v1, this session | 8.96 | swing-40 | 8.06–10.32 |
-| `std::map` book | 6.50 | flash-crash | 5.71–6.98 |
-| geseq/cpp-orderbook | 6.47 | swing-25 | 4.74–7.60 |
-| Kautenja | 6.01 | flash-crash | 5.84–6.28 |
-| CppTrader | 5.77 | normal | 5.15–6.08 |
+The engines in the table are `PASS` and `VALID` on every cell. The harness
+pinned the matcher to core 2 and the drainer to core 3. Rows are
+`bench-results/v2-heldout.csv`.
 
-PGO over the map book is 14.23 / 6.50 = **2.19×**. The packed book without
-PGO is 9.33 / 6.50 = **1.44×**. Both are short of 3×. The harness number
-includes report transport, so a faster book moves it less than the service
-loop does.
+| Seed | PGO | no PGO | v1 | map | lcv3 | PGO/map | no PGO/map | PGO/lcv3 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 23 | 14.48 | 9.65 | 8.18 | 6.59 | 10.75 | 2.20 | 1.46 | 1.35 |
+| 1583889 | 15.13 | 8.91 | 8.64 | 5.55 | 7.94 | 2.73 | 1.61 | 1.91 |
+| 1608599 | 14.32 | 9.54 | 8.64 | 7.25 | 13.30 | 1.98 | 1.32 | 1.08 |
+| 2139141 | 14.72 | 9.38 | 8.34 | 7.09 | 13.10 | 2.08 | 1.32 | 1.12 |
+| 2186144 | 13.93 | 9.84 | 8.63 | 5.54 | 8.02 | 2.52 | 1.78 | 1.74 |
+| median | **14.48** | 9.54 | 8.63 | 6.59 | 10.75 | 2.20 | 1.45 | 1.35 |
+| min–max | 13.93–15.13 | 8.91–9.84 | 8.18–8.64 | 5.54–7.25 | 7.94–13.30 | | | |
+
+PGO over the map book is 14.48 / 6.59 = **2.20×**. The packed book without
+PGO is 9.54 / 6.59 = **1.45×**. Both are short of 3×. PGO over lcv3 is
+14.48 / 10.75 = **1.35×**. PGO's worst case is higher than lcv3's on every
+scoring seed. The closest seed is 1608599, 14.32 against 13.30. Kautenja's
+median worst case is 5.92 (5.42–6.92) and CppTrader's is 5.42 (4.08–5.70).
+
+geseq/cpp-orderbook is not in the table. On 48 of its cells the report hash
+matched and the threads were pinned, and the harness still marked the cell
+`INVALID` because the excluded probe fraction was above 0.25. A cell that
+is not `VALID` is not a throughput result.
+
+Footnote, not the headline: an earlier profile was trained on seed 23,
+including the five scenarios it was then scored on, five repetitions, engines
+interleaved. That run's PGO worst case was 14.23M and the map book was 6.50M
+(2.19×). `bench-results/v2-h2h.csv` is that run. The held-out profile, scored
+on seed 23 with ten repetitions, is the 14.48 row above.
 
 The published Graviton 4 worst-case figures (FlashOne 103.39, lcv3 9.25,
 e820 8.19, geseq/cpp-orderbook 7.94, melin 7.86, CppTrader 7.26, raymondshe
@@ -1106,11 +1123,13 @@ live orders at the end. No per-message clock. `rdtsc` around the loop.
 | v2, PGO | 22 ns | 54 |
 | `std::map` | 45 ns | 110 |
 
-PGO over the map book is 45 / 22 = **2.05×** on this loop. The packed node
-alone is 45 / 28 = **1.61×**.
+The 22 ns row is a profile trained on one service pass of this same seed-23
+mix, then measured on it. It is not the held-out harness profile. The packed
+node with no PGO is 45 / 28 = **1.61×** the map book on this loop.
 
 Open loop, same tool, 399,500 samples after a 500-message warmup, core 1.
-At 2,000,000 offered:
+At 2,000,000 offered. The PGO row used the same seed-23-trained service
+profile as the 22 ns mean.
 
 | Book | p50 | p99 | p99.9 | max |
 |---|---:|---:|---:|---:|
@@ -1163,7 +1182,7 @@ figures stand.
 | M3 | Coinbase Advanced Trade level2, gap resync, L2 book, SPSC ring ([DESIGN.md](docs/DESIGN.md#spsc-ring)), binary log, wire-to-book on one 900-second BTC-USD run | this tree |
 | M4 | Deterministic replay of the level2 log into an imbalance backtest, with Intro-tier fees, a delay, and a last-in-queue fill rule. The logistic comparison is in the same section and lost more | this tree |
 | M5 | gRPC gateway, measured localhost round trip, Docker image, 1,678.8 s BTC-USD log, fee sweep through the published spot tiers. FIX 4.2 was not built | this tree |
-| v2 | 32-byte orders, PGO, same-machine harness table against the adapters that build here. Worst case 14.23M vs the map book's 6.50M (2.19×). Short of 3× | this tree |
+| v2 | 32-byte orders. Held-out PGO profile: median worst case 14.48M across 5 scoring seeds, 2.20× the map book (6.59M), ahead of lcv3 (10.75M) on all 5 seeds. Short of 3× | this tree |
 
 ## Limitations
 
@@ -1236,14 +1255,19 @@ figures stand.
   survey stay on that machine. Eight engines ran here. FlashOne, e820, melin,
   raymondshe, ndfex, and llc993 did not, for the reasons in the v2 section.
   That is not a rank among the 162.
-- v2 worst-case throughput is 2.19× the `std::map` book with PGO, and 1.44×
-  without it. The target was 3×. The service-loop ratio is 2.05× (22 ns vs
-  45 ns).
+- The v2 headline is the held-out profile: median worst case 14.48M
+  (13.93–15.13) across five scoring seeds, 2.20× the map book at 6.59M and
+  1.35× lcv3 at 10.75M. It is ahead of lcv3 on each of those seeds. The
+  target was 3×. The 14.23M figure is an earlier profile trained on seed 23
+  and scored on seed 23. The 22 ns service figure was trained on the mix it
+  measured.
 - v2 has no PMU counts. The flamegraphs are software `cpu-clock` samples.
 - Order-id lookup is a direct slot table. An open-address map was not built.
 - The level2 JSON parser was not replaced. Wire-to-book is still the M3 run.
-- v1 remeasured in the v2 session at 8.96M worst-case (five reps). The M2
-  table's 7.76M is the earlier ten-rep run. Both stay.
+- v1 in the held-out session has a median worst case of 8.63M across the
+  five scoring seeds. The M2 table's 7.76M is the earlier ten-rep seed-23
+  run. An intermediate five-rep seed-23 session measured v1 at 8.96M. All
+  three are in the tree.
 
 ## License
 

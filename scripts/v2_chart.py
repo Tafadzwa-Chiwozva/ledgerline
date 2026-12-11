@@ -31,7 +31,7 @@ def worst(scenarios):
     return name, medians
 
 
-def svg(ranked, hardware):
+def svg(ranked, hardware, title):
     width, height = 900, 440
     left, right, top, bottom = 176, 150, 64, 36
     plot_w = width - left - right
@@ -47,7 +47,7 @@ def svg(ranked, hardware):
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">',
         '<rect width="100%" height="100%" fill="#fafaf9"/>',
         '<text x="48" y="28" font-size="16" fill="#1c1917" font-family="ui-sans-serif, sans-serif">'
-        "Worst-case harness throughput, seed 23, this machine</text>",
+        f"{title}</text>",
         f'<text x="48" y="46" font-size="11" fill="#57534e" font-family="ui-sans-serif, sans-serif">{hardware}</text>',
     ]
     n = max(len(ranked), 1)
@@ -76,6 +76,7 @@ def main():
     src = Path(sys.argv[1])
     dest = Path(sys.argv[2])
     hardware = sys.argv[3] if len(sys.argv) > 3 else "x86_64 KVM, not Graviton 4"
+    title = sys.argv[4] if len(sys.argv) > 4 else "Worst-case harness throughput, this machine"
     by = load(src)
     ranked = []
     for engine, scenarios in by.items():
@@ -84,7 +85,7 @@ def main():
             continue
         ranked.append((engine, medians[scenario], scenario))
     ranked.sort(key=lambda item: item[1], reverse=True)
-    dest.write_text(svg(ranked, hardware))
+    dest.write_text(svg(ranked, hardware, title))
     for name, value, scenario in ranked:
         print(f"{name}\t{value:.4f}\t{scenario}")
 

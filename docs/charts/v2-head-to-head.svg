@@ -1,29 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="900" height="440" viewBox="0 0 900 440">
 <rect width="100%" height="100%" fill="#fafaf9"/>
-<text x="48" y="28" font-size="16" fill="#1c1917" font-family="ui-sans-serif, sans-serif">Worst-case harness throughput, seed 23, this machine</text>
-<text x="48" y="46" font-size="11" fill="#57534e" font-family="ui-sans-serif, sans-serif">x86_64 KVM, Xeon family 6 model 207, 4 vCPU. Not Graviton 4. Not a rank among the 162.</text>
+<text x="48" y="28" font-size="16" fill="#1c1917" font-family="ui-sans-serif, sans-serif">Held-out PGO: median worst-case across 5 scoring seeds</text>
+<text x="48" y="46" font-size="11" fill="#57534e" font-family="ui-sans-serif, sans-serif">x86_64 KVM, Xeon family 6 model 207, 4 vCPU. Held-out profile. Median of 5 seeds, 10 reps. Not Graviton 4.</text>
 <rect x="176" y="64.0" width="486.4" height="28.0" fill="#115e59"/>
 <text x="168" y="83.0" font-size="12" text-anchor="end" fill="#1c1917" font-family="ui-sans-serif, sans-serif">ledgerline-v2-pgo</text>
-<text x="668.4" y="83.0" font-size="12" fill="#1c1917" font-family="ui-sans-serif, sans-serif">14.23  (flash-crash)</text>
-<rect x="176" y="102.0" width="363.4" height="28.0" fill="#44403c"/>
+<text x="668.4" y="83.0" font-size="12" fill="#1c1917" font-family="ui-sans-serif, sans-serif">14.48  (13.93-15.13)</text>
+<rect x="176" y="102.0" width="361.1" height="28.0" fill="#44403c"/>
 <text x="168" y="121.0" font-size="12" text-anchor="end" fill="#1c1917" font-family="ui-sans-serif, sans-serif">lcv3</text>
-<text x="545.4" y="121.0" font-size="12" fill="#1c1917" font-family="ui-sans-serif, sans-serif">10.63  (swing-25)</text>
-<rect x="176" y="140.0" width="318.9" height="28.0" fill="#0f766e"/>
+<text x="543.1" y="121.0" font-size="12" fill="#1c1917" font-family="ui-sans-serif, sans-serif">10.75  (7.94-13.30)</text>
+<rect x="176" y="140.0" width="320.5" height="28.0" fill="#0f766e"/>
 <text x="168" y="159.0" font-size="12" text-anchor="end" fill="#1c1917" font-family="ui-sans-serif, sans-serif">ledgerline-v2</text>
-<text x="500.9" y="159.0" font-size="12" fill="#1c1917" font-family="ui-sans-serif, sans-serif">9.33  (flash-crash)</text>
-<rect x="176" y="178.0" width="306.3" height="28.0" fill="#0369a1"/>
+<text x="502.5" y="159.0" font-size="12" fill="#1c1917" font-family="ui-sans-serif, sans-serif">9.54  (8.91-9.84)</text>
+<rect x="176" y="178.0" width="289.9" height="28.0" fill="#0369a1"/>
 <text x="168" y="197.0" font-size="12" text-anchor="end" fill="#1c1917" font-family="ui-sans-serif, sans-serif">ledgerline-v1</text>
-<text x="488.3" y="197.0" font-size="12" fill="#1c1917" font-family="ui-sans-serif, sans-serif">8.96  (swing-40)</text>
-<rect x="176" y="216.0" width="222.2" height="28.0" fill="#b45309"/>
+<text x="471.9" y="197.0" font-size="12" fill="#1c1917" font-family="ui-sans-serif, sans-serif">8.63  (8.18-8.64)</text>
+<rect x="176" y="216.0" width="221.4" height="28.0" fill="#b45309"/>
 <text x="168" y="235.0" font-size="12" text-anchor="end" fill="#1c1917" font-family="ui-sans-serif, sans-serif">map-book</text>
-<text x="404.2" y="235.0" font-size="12" fill="#1c1917" font-family="ui-sans-serif, sans-serif">6.50  (flash-crash)</text>
-<rect x="176" y="254.0" width="221.2" height="28.0" fill="#44403c"/>
-<text x="168" y="273.0" font-size="12" text-anchor="end" fill="#1c1917" font-family="ui-sans-serif, sans-serif">cpp-orderbook</text>
-<text x="403.2" y="273.0" font-size="12" fill="#1c1917" font-family="ui-sans-serif, sans-serif">6.47  (swing-25)</text>
-<rect x="176" y="292.0" width="205.4" height="28.0" fill="#44403c"/>
-<text x="168" y="311.0" font-size="12" text-anchor="end" fill="#1c1917" font-family="ui-sans-serif, sans-serif">Kautenja</text>
-<text x="387.4" y="311.0" font-size="12" fill="#1c1917" font-family="ui-sans-serif, sans-serif">6.01  (flash-crash)</text>
-<rect x="176" y="330.0" width="197.2" height="28.0" fill="#44403c"/>
-<text x="168" y="349.0" font-size="12" text-anchor="end" fill="#1c1917" font-family="ui-sans-serif, sans-serif">CppTrader</text>
-<text x="379.2" y="349.0" font-size="12" fill="#1c1917" font-family="ui-sans-serif, sans-serif">5.77  (normal)</text>
+<text x="403.4" y="235.0" font-size="12" fill="#1c1917" font-family="ui-sans-serif, sans-serif">6.59  (5.54-7.25)</text>
+<rect x="176" y="254.0" width="198.9" height="28.0" fill="#44403c"/>
+<text x="168" y="273.0" font-size="12" text-anchor="end" fill="#1c1917" font-family="ui-sans-serif, sans-serif">Kautenja</text>
+<text x="380.9" y="273.0" font-size="12" fill="#1c1917" font-family="ui-sans-serif, sans-serif">5.92  (5.42-6.92)</text>
+<rect x="176" y="292.0" width="182.1" height="28.0" fill="#44403c"/>
+<text x="168" y="311.0" font-size="12" text-anchor="end" fill="#1c1917" font-family="ui-sans-serif, sans-serif">CppTrader</text>
+<text x="364.1" y="311.0" font-size="12" fill="#1c1917" font-family="ui-sans-serif, sans-serif">5.42  (4.08-5.70)</text>
 </svg>

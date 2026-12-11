@@ -1,5 +1,31 @@
 Ledgerline v2 measurement notes. Same guest as M2–M5.
 
+Held-out profile (headline). Training seeds, all five scenarios, count
+1,000,000, and no others: 116116, 1103584, 1295991, 1394335, 1491242.
+Scoring seeds, disjoint, plus seed 23: 23, 1583889, 1608599, 2139141, 2186144.
+Ten reps, engines rotated inside each rep. Worst case = lowest scenario
+median. The headline is the median of those five worst cases.
+bench-results/v2-heldout.csv. Every ranked cell is PASS and VALID.
+cpp-orderbook: 48 cells hash PASS, affinity ok, verdict INVALID because
+excluded_frac > 0.25. Those cells are not in the ranking.
+
+Median worst case, M msgs/s (min-max across the five seeds):
+  ledgerline-v2-pgo  14.48 (13.93-15.13)
+  lcv3               10.75 (7.94-13.30)
+  ledgerline-v2       9.54 (8.91-9.84)
+  ledgerline-v1       8.63 (8.18-8.64)
+  map-book            6.59 (5.54-7.25)
+  Kautenja            5.92 (5.42-6.92)
+  CppTrader           5.42 (4.08-5.70)
+PGO/map = 14.48/6.59 = 2.20x. no-PGO/map = 9.54/6.59 = 1.45x.
+PGO/lcv3 = 14.48/10.75 = 1.35x. PGO worst case is higher on all 5 seeds.
+Closest seed is 1608599: 14.32 vs 13.30.
+
+The block below is the earlier profile trained on seed 23 and scored on
+seed 23, five reps. It is not the headline.
+
+---
+
 Hardware: KVM, Intel Xeon family 6 model 207, 4 vCPU, AVX2 and AVX-512.
 L1d 48 KiB x 4, L1i 32 KiB x 4, L2 2 MiB x 4, L3 320 MiB. Kernel 6.18.67+.
 Compiler: Clang 18.1.3. Fast book and map book: -O3 -march=native -DNDEBUG.
