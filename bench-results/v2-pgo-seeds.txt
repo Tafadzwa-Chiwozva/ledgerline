@@ -1,0 +1,25 @@
+PGO training and scoring seeds for the held-out profile.
+
+Training seeds are five published consensus seeds from the harness
+workload/seeds.txt. Seed 23 is not among them. The scoring seeds are not
+among them. The instrumented profile run is these five seeds, all five
+scenarios, count 1,000,000, and nothing else.
+
+training:
+116116
+1103584
+1295991
+1394335
+1491242
+
+Scoring seeds are seed 23 plus four published consensus seeds disjoint
+from the training list. They are held out of the profile. They are still
+in the published hash file, so the harness can mark a cell PASS and VALID.
+Seeds outside that file come back NO REFERENCE and cannot satisfy VALID.
+
+scoring:
+23
+1583889
+1608599
+2139141
+2186144

@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="260" viewBox="0 0 1000 260">
+<rect width="100%" height="100%" fill="#fafaf9"/>
+<text x="12" y="20" font-size="14" font-family="ui-sans-serif, sans-serif" fill="#1c1917">v2 book with PGO, service loop, cpu-clock samples</text>
+<rect x="8.00" y="220" width="983.60" height="15" fill="#5eead4" stroke="#fafaf9"><title>_start+0x25 (566)</title></rect>
+<text x="10.0" y="232" font-size="10" font-family="ui-monospace, monospace" fill="#134e4a">_start+0x25</text>
+<rect x="8.00" y="204" width="983.60" height="15" fill="#5eead4" stroke="#fafaf9"><title>__libc_start_main@@GLIBC_2.34+0x8b (566)</title></rect>
+<text x="10.0" y="216" font-size="10" font-family="ui-monospace, monospace" fill="#134e4a">__libc_start_main@@GLIBC_2.34+0x8b</text>
+<rect x="8.00" y="188" width="981.86" height="15" fill="#5eead4" stroke="#fafaf9"><title>__libc_start_call_main+0x7a (565)</title></rect>
+<text x="10.0" y="200" font-size="10" font-family="ui-monospace, monospace" fill="#134e4a">__libc_start_call_main+0x7a</text>
+<rect x="8.00" y="172" width="802.79" height="15" fill="#5eead4" stroke="#fafaf9"><title>main+0xb3f (462)</title></rect>
+<text x="10.0" y="184" font-size="10" font-family="ui-monospace, monospace" fill="#134e4a">main+0xb3f</text>
+<rect x="8.00" y="156" width="783.67" height="15" fill="#5eead4" stroke="#fafaf9"><title>main::$_2::operator()(bool) const+0xf1 (451)</title></rect>
+<text x="10.0" y="168" font-size="10" font-family="ui-monospace, monospace" fill="#134e4a">main::$_2::operator()(bool) const+0xf1</text>
+<rect x="8.00" y="140" width="783.67" height="15" fill="#0f766e" stroke="#fafaf9"><title>auto main::$_0::operator()<ledgerline::OrderBook>(ledgerline::OrderBook& (451)</title></rect>
+<text x="10.0" y="152" font-size="10" font-family="ui-monospace, monospace" fill="#134e4a">auto main::$_0::operator()<ledgerline::OrderBook>(ledgerline::OrderBook&</text>
+<rect x="8.00" y="124" width="774.98" height="15" fill="#5eead4" stroke="#fafaf9"><title>(anonymous namespace)::RunStats (446)</title></rect>
+<text x="10.0" y="136" font-size="10" font-family="ui-monospace, monospace" fill="#134e4a">(anonymous namespace)::RunStats</text>
+<rect x="8.00" y="108" width="768.02" height="15" fill="#0f766e" stroke="#fafaf9"><title>void ledgerline::applyMix<ledgerline::OrderBook>(ledgerline::OrderBook&, (442)</title></rect>
+<text x="10.0" y="120" font-size="10" font-family="ui-monospace, monospace" fill="#134e4a">void ledgerline::applyMix<ledgerline::OrderBook>(ledgerline::OrderBook&,</text>
+<rect x="8.00" y="92" width="63.93" height="15" fill="#0f766e" stroke="#fafaf9"><title>void ledgerline::OrderBook::reprice<ledgerline::CountSink&>(ledgerline:: (37)</title></rect>
+<text x="10.0" y="104" font-size="10" font-family="ui-monospace, monospace" fill="#134e4a">void ledgerline::OrderBook::reprice<ledgerline::CountSink&>(ledgerline::</text>
+<rect x="8.00" y="76" width="3.08" height="15" fill="#0f766e" stroke="#fafaf9"><title>ledgerline::OrderBook::rest(ledgerline::Order*)+0xc1 (2)</title></rect>
+<rect x="11.48" y="76" width="3.08" height="15" fill="#0f766e" stroke="#fafaf9"><title>ledgerline::OrderBook::rest(ledgerline::Order*)+0x72 (2)</title></rect>
+<rect x="14.95" y="76" width="1.34" height="15" fill="#0f766e" stroke="#fafaf9"><title>ledgerline::OrderBook::rest(ledgerline::Order*)+0xd6 (1)</title></rect>
+<rect x="16.69" y="76" width="1.34" height="15" fill="#0f766e" stroke="#fafaf9"><title>ledgerline::OrderBook::rest(ledgerline::Order*)+0x11 (1)</title></rect>
+<rect x="18.43" y="76" width="1.34" height="15" fill="#0f766e" stroke="#fafaf9"><title>ledgerline::OrderBook::rest(ledgerline::Order*)+0xef (1)</title></rect>
+<rect x="20.17" y="76" width="1.34" height="15" fill="#0f766e" stroke="#fafaf9"><title>ledgerline::OrderBook::rest(ledgerline::Order*)+0x98 (1)</title></rect>
+<rect x="72.33" y="92" width="18.72" height="15" fill="#0f766e" stroke="#fafaf9"><title>void ledgerline::OrderBook::modify<ledgerline::CountSink&>(ledgerline::M (11)</title></rect>
+<rect x="91.45" y="92" width="1.34" height="15" fill="#0f766e" stroke="#fafaf9"><title>ledgerline::OrderBook::recycleLevel(ledgerline::Side, unsigned int)+0x10 (1)</title></rect>
+<rect x="93.19" y="92" width="1.34" height="15" fill="#0f766e" stroke="#fafaf9"><title>ledgerline::OrderBook::rest(ledgerline::Order*)+0x0 (1)</title></rect>
+<rect x="776.42" y="108" width="1.34" height="15" fill="#0f766e" stroke="#fafaf9"><title>void ledgerline::OrderBook::reprice<ledgerline::CountSink&>(ledgerline:: (1)</title></rect>
+<rect x="783.38" y="124" width="8.29" height="15" fill="#0f766e" stroke="#fafaf9"><title>void ledgerline::applyMix<ledgerline::OrderBook>(ledgerline::OrderBook&, (5)</title></rect>
+<rect x="792.07" y="156" width="18.72" height="15" fill="#5eead4" stroke="#fafaf9"><title>main::$_2::operator()(bool) const+0xd0 (11)</title></rect>
+<rect x="792.07" y="140" width="4.82" height="15" fill="#0f766e" stroke="#fafaf9"><title>ledgerline::OrderBook::OrderBook(ledgerline::BookConfig)+0x12f (3)</title></rect>
+<rect x="792.07" y="124" width="4.82" height="15" fill="#5eead4" stroke="#fafaf9"><title>std::__detail::_MakeUniq<ledgerline::PriceLevel []>::__array std::make_u (3)</title></rect>
+<rect x="797.29" y="140" width="4.82" height="15" fill="#0f766e" stroke="#fafaf9"><title>ledgerline::OrderBook::OrderBook(ledgerline::BookConfig)+0x100 (3)</title></rect>
+<rect x="797.29" y="124" width="4.82" height="15" fill="#5eead4" stroke="#fafaf9"><title>std::__detail::_MakeUniq<ledgerline::PriceLevel []>::__array std::make_u (3)</title></rect>
+<rect x="802.50" y="140" width="3.08" height="15" fill="#5eead4" stroke="#fafaf9"><title>__memset_avx512_unaligned_erms+0x7a (2)</title></rect>
+<rect x="805.98" y="140" width="1.34" height="15" fill="#0f766e" stroke="#fafaf9"><title>ledgerline::OrderBook::OrderBook(ledgerline::BookConfig)+0x2b9 (1)</title></rect>
+<rect x="807.72" y="140" width="1.34" height="15" fill="#0f766e" stroke="#fafaf9"><title>ledgerline::OrderBook::OrderBook(ledgerline::BookConfig)+0x1c8 (1)</title></rect>
+<rect x="807.72" y="124" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>std::__detail::_MakeUniq<ledgerline::Order []>::__array std::make_unique (1)</title></rect>
+<rect x="809.46" y="140" width="1.34" height="15" fill="#0f766e" stroke="#fafaf9"><title>ledgerline::OrderBook::OrderBook(ledgerline::BookConfig)+0x2b6 (1)</title></rect>
+<rect x="811.19" y="172" width="178.67" height="15" fill="#5eead4" stroke="#fafaf9"><title>main+0x7e8 (103)</title></rect>
+<text x="813.2" y="184" font-size="10" font-family="ui-monospace, monospace" fill="#134e4a">main+0x7e8</text>
+<rect x="811.19" y="156" width="50.02" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x45d (29)</title></rect>
+<rect x="811.19" y="140" width="44.80" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::MixBook::addPassive(unsigned long, ledgerline::Side, int, un (26)</title></rect>
+<rect x="811.19" y="124" width="3.08" height="15" fill="#5eead4" stroke="#fafaf9"><title>void std::deque<ledgerline::MixBook::QItem, std::allocator<ledgerline::M (2)</title></rect>
+<rect x="811.19" y="108" width="3.08" height="15" fill="#5eead4" stroke="#fafaf9"><title>operator new(unsigned long)+0x24 (2)</title></rect>
+<rect x="811.19" y="92" width="3.08" height="15" fill="#5eead4" stroke="#fafaf9"><title>malloc+0x1a2 (2)</title></rect>
+<rect x="811.19" y="76" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>_int_malloc+0x1687 (1)</title></rect>
+<rect x="811.19" y="60" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>__default_morecore@GLIBC_2.2.5+0x16 (1)</title></rect>
+<rect x="811.19" y="44" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>__brk+0x12 (1)</title></rect>
+<rect x="812.93" y="76" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>_int_malloc+0xfaa (1)</title></rect>
+<rect x="856.40" y="140" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>__memset_avx512_unaligned_erms+0x52 (1)</title></rect>
+<rect x="861.61" y="156" width="15.25" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x475 (9)</title></rect>
+<rect x="877.26" y="156" width="15.25" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x550 (9)</title></rect>
+<rect x="892.90" y="156" width="13.51" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x424 (8)</title></rect>
+<rect x="892.90" y="140" width="11.77" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)::{lambda()#1}::o (7)</title></rect>
+<rect x="906.81" y="156" width="11.77" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x676 (7)</title></rect>
+<rect x="918.98" y="156" width="6.55" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x3b6 (4)</title></rect>
+<rect x="925.94" y="156" width="6.55" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x532 (4)</title></rect>
+<rect x="932.89" y="156" width="4.82" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x740 (3)</title></rect>
+<rect x="932.89" y="140" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::MixBook::consume(ledgerline::Side, unsigned long)+0xe0 (1)</title></rect>
+<rect x="932.89" y="124" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::MixBook::best(ledgerline::Side)+0xfc (1)</title></rect>
+<rect x="934.63" y="140" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::MixBook::consume(ledgerline::Side, unsigned long)+0x74 (1)</title></rect>
+<rect x="936.37" y="140" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::MixBook::consume(ledgerline::Side, unsigned long)+0x35 (1)</title></rect>
+<rect x="936.37" y="124" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::MixBook::best(ledgerline::Side)+0x49 (1)</title></rect>
+<rect x="938.11" y="156" width="3.08" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x3e2 (2)</title></rect>
+<rect x="938.11" y="140" width="3.08" height="15" fill="#5eead4" stroke="#fafaf9"><title>int std::uniform_int_distribution<int>::operator()<std::mersenne_twister (2)</title></rect>
+<rect x="941.58" y="156" width="3.08" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x3ba (2)</title></rect>
+<rect x="945.06" y="156" width="3.08" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x558 (2)</title></rect>
+<rect x="948.54" y="156" width="3.08" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x555 (2)</title></rect>
+<rect x="952.01" y="156" width="3.08" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x529 (2)</title></rect>
+<rect x="955.49" y="156" width="3.08" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x3bf (2)</title></rect>
+<rect x="958.97" y="156" width="3.08" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x439 (2)</title></rect>
+<rect x="958.97" y="140" width="3.08" height="15" fill="#5eead4" stroke="#fafaf9"><title>int std::uniform_int_distribution<int>::operator()<std::mersenne_twister (2)</title></rect>
+<rect x="962.45" y="156" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x7b8 (1)</title></rect>
+<rect x="964.18" y="156" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x4e7 (1)</title></rect>
+<rect x="965.92" y="156" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x461 (1)</title></rect>
+<rect x="967.66" y="156" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x656 (1)</title></rect>
+<rect x="969.40" y="156" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x51e (1)</title></rect>
+<rect x="971.14" y="156" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x560 (1)</title></rect>
+<rect x="972.88" y="156" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x75b (1)</title></rect>
+<rect x="974.61" y="156" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x65a (1)</title></rect>
+<rect x="976.35" y="156" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x1ac6 (1)</title></rect>
+<rect x="978.09" y="156" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x682 (1)</title></rect>
+<rect x="979.83" y="156" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x5b2 (1)</title></rect>
+<rect x="981.57" y="156" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x7da (1)</title></rect>
+<rect x="983.31" y="156" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x3f2 (1)</title></rect>
+<rect x="985.05" y="156" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x443 (1)</title></rect>
+<rect x="986.78" y="156" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x55d (1)</title></rect>
+<rect x="988.52" y="156" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::buildMix(unsigned long, unsigned long, int)+0x1a7a (1)</title></rect>
+<rect x="988.52" y="140" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>ledgerline::MixBook::~MixBook()+0x5d (1)</title></rect>
+<rect x="988.52" y="124" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>cfree@GLIBC_2.2.5+0x7e (1)</title></rect>
+<rect x="988.52" y="108" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>_int_free_merge_chunk+0x39 (1)</title></rect>
+<rect x="990.26" y="188" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>__libc_start_call_main+0x81 (1)</title></rect>
+<rect x="990.26" y="172" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>[unknown] (1)</title></rect>
+<rect x="990.26" y="156" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>__run_exit_handlers+0x166 (1)</title></rect>
+<rect x="990.26" y="140" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>_dl_fini+0x1f8 (1)</title></rect>
+<rect x="990.26" y="124" width="1.34" height="15" fill="#5eead4" stroke="#fafaf9"><title>_dl_call_fini+0x3b (1)</title></rect>
+</svg>

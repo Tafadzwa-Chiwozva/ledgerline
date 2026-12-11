@@ -1,4 +1,5 @@
 #include "ledgerline/canonical.hpp"
+#include "ledgerline/intrusive_list.hpp"
 #include "ledgerline/occupancy.hpp"
 #include "ledgerline/order_book.hpp"
 #include "ledgerline/reference_book.hpp"

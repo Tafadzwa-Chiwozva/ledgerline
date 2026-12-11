@@ -19,6 +19,7 @@ option(LEDGERLINE_BUILD_FUZZ "Build fuzz targets" OFF)
 option(LEDGERLINE_ENABLE_ASAN "Enable AddressSanitizer" OFF)
 option(LEDGERLINE_ENABLE_UBSAN "Enable UndefinedBehaviorSanitizer" OFF)
 option(LEDGERLINE_ENABLE_TSAN "Enable ThreadSanitizer" OFF)
+option(LEDGERLINE_ENABLE_LTO "Link-time optimization for the release hot path" OFF)
 
 # Compiler warnings
 add_library(ledgerline_warnings INTERFACE)
@@ -202,4 +203,17 @@ if(LEDGERLINE_BUILD_ADAPTER)
     target_include_directories(ledgerline_flash1 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/adapters/flash1)
     target_link_libraries(ledgerline_flash1 PRIVATE ledgerline)
     set_target_properties(ledgerline_flash1 PROPERTIES OUTPUT_NAME ledgerline_flash1)
+
+    # Same adapter, std::map book. Used only to measure the fast book against
+    # the naive one under the harness protocol.
+    add_library(ledgerline_flash1_map SHARED adapters/flash1/ledgerline_adapter.cpp)
+    target_include_directories(ledgerline_flash1_map PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/adapters/flash1)
+    target_link_libraries(ledgerline_flash1_map PRIVATE ledgerline)
+    target_compile_definitions(ledgerline_flash1_map PRIVATE LEDGERLINE_REFERENCE_BOOK)
+    set_target_properties(ledgerline_flash1_map PROPERTIES OUTPUT_NAME ledgerline_flash1_map)
+
+    if(LEDGERLINE_ENABLE_LTO)
+        set_property(TARGET ledgerline_flash1 PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+        set_property(TARGET ledgerline_flash1_map PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+    endif()
 endif()

@@ -13,7 +13,6 @@
 // index is 4 bytes per tick; the level body is touched only when occupied.
 
 #include "ledgerline/config.hpp"
-#include "ledgerline/intrusive_list.hpp"
 #include "ledgerline/messages.hpp"
 #include "ledgerline/occupancy.hpp"
 
@@ -26,21 +25,31 @@
 
 namespace ledgerline {
 
-struct Order {
-    IntrusiveListNode<Order> hook{};
-    OrderId id = INVALID_ORDER_ID;
-    Price price{};
-    Quantity openQty = 0;
-    Side side = Side::Buy;
+// Index sentinel for the order pool. Orders are 32 bytes and linked by slot
+// index, not by pointer, so a FIFO walk stays inside one array.
+inline constexpr std::uint32_t kNilOrder = 0xffffffffu;
+
+struct alignas(32) Order {
+    std::uint32_t prev = kNilOrder;
+    std::uint32_t next = kNilOrder;
+    std::uint32_t id = 0;
     std::uint32_t tick = 0;
+    Quantity openQty = 0;
     std::uint32_t auditMark = 0;
-    bool live = false;
+    std::uint8_t side = 0;
+    std::uint8_t live = 0;
+    std::uint16_t pad = 0;
 };
 
+static_assert(sizeof(Order) == 32, "resting order is one cache-line half");
+static_assert(alignof(Order) == 32, "orders stay aligned inside the pool");
+
 struct PriceLevel {
-    IntrusiveList<Order, &Order::hook> fifo{};
-    Quantity total = 0;
+    std::uint32_t head = kNilOrder;
+    std::uint32_t tail = kNilOrder;
+    std::uint32_t count = 0;
     std::uint32_t tick = 0;
+    Quantity total = 0;
 };
 
 struct Quote {
@@ -90,6 +99,10 @@ public:
 
 private:
     [[nodiscard]] Order* find(OrderId id) const noexcept;
+    [[nodiscard]] std::uint32_t slotOf(const Order* order) const noexcept;
+    [[nodiscard]] Price priceOf(const Order& order) const noexcept;
+    void linkBack(PriceLevel& level, std::uint32_t slot) noexcept;
+    void unlink(PriceLevel& level, std::uint32_t slot) noexcept;
     [[nodiscard]] Order* acquire() noexcept;
     void release(Order* order) noexcept;
 
@@ -135,7 +148,9 @@ private:
     std::unique_ptr<std::uint32_t[]> orderFree_{};
     std::uint32_t orderFreeTop_ = 0;
 
-    std::unique_ptr<Order*[]> byId_{};
+    // Direct slot table. 0 is empty, otherwise slot + 1. Ids are 1..maxOrderId
+    // (at most 16e6), so this is a perfect map: one load, no probe.
+    std::unique_ptr<std::uint32_t[]> byId_{};
 
     std::uint32_t bestBid_ = Occupancy::npos;
     std::uint32_t bestAsk_ = Occupancy::npos;
@@ -158,7 +173,7 @@ inline OrderBook::OrderBook(BookConfig config)
     askFree_ = std::make_unique<std::uint32_t[]>(config_.maxOrders);
     orders_ = std::make_unique<Order[]>(config_.maxOrders);
     orderFree_ = std::make_unique<std::uint32_t[]>(config_.maxOrders);
-    byId_ = std::make_unique<Order*[]>(static_cast<std::size_t>(config_.maxOrderId) + 1u);
+    byId_ = std::make_unique<std::uint32_t[]>(static_cast<std::size_t>(config_.maxOrderId) + 1u);
     for (std::uint32_t i = 0; i < config_.maxOrders; ++i) {
         bidFree_[i] = i;
         askFree_[i] = i;
@@ -173,7 +188,49 @@ inline Order* OrderBook::find(OrderId id) const noexcept {
     if (id == INVALID_ORDER_ID || id > config_.maxOrderId) {
         return nullptr;
     }
-    return byId_[id];
+    const std::uint32_t slot = byId_[id];
+    if (slot == 0) {
+        return nullptr;
+    }
+    return &orders_[slot - 1u];
+}
+
+inline std::uint32_t OrderBook::slotOf(const Order* order) const noexcept {
+    return static_cast<std::uint32_t>(order - orders_.get());
+}
+
+inline Price OrderBook::priceOf(const Order& order) const noexcept {
+    return indexToPrice(config_, order.tick);
+}
+
+inline void OrderBook::linkBack(PriceLevel& level, std::uint32_t slot) noexcept {
+    Order& order = orders_[slot];
+    order.prev = level.tail;
+    order.next = kNilOrder;
+    if (level.tail == kNilOrder) {
+        level.head = slot;
+    } else {
+        orders_[level.tail].next = slot;
+    }
+    level.tail = slot;
+    ++level.count;
+}
+
+inline void OrderBook::unlink(PriceLevel& level, std::uint32_t slot) noexcept {
+    Order& order = orders_[slot];
+    if (order.prev != kNilOrder) {
+        orders_[order.prev].next = order.next;
+    } else {
+        level.head = order.next;
+    }
+    if (order.next != kNilOrder) {
+        orders_[order.next].prev = order.prev;
+    } else {
+        level.tail = order.prev;
+    }
+    order.prev = kNilOrder;
+    order.next = kNilOrder;
+    --level.count;
 }
 
 inline Order* OrderBook::acquire() noexcept {
@@ -182,17 +239,19 @@ inline Order* OrderBook::acquire() noexcept {
     }
     const std::uint32_t index = orderFree_[--orderFreeTop_];
     Order* order = &orders_[index];
-    order->hook = {};
-    order->live = false;
+    order->prev = kNilOrder;
+    order->next = kNilOrder;
+    order->live = 0;
     order->auditMark = 0;
     order->openQty = 0;
     return order;
 }
 
 inline void OrderBook::release(Order* order) noexcept {
-    order->hook = {};
-    order->live = false;
-    order->id = INVALID_ORDER_ID;
+    order->prev = kNilOrder;
+    order->next = kNilOrder;
+    order->live = 0;
+    order->id = 0;
     order->openQty = 0;
     const auto index = static_cast<std::uint32_t>(order - orders_.get());
     orderFree_[orderFreeTop_++] = index;
@@ -228,6 +287,9 @@ inline PriceLevel& OrderBook::createLevel(Side side, std::uint32_t tick) noexcep
     const std::uint32_t slot = free[--top];
     index[tick] = slot + 1u;
     PriceLevel& level = levels[slot];
+    level.head = kNilOrder;
+    level.tail = kNilOrder;
+    level.count = 0;
     level.total = 0;
     level.tick = tick;
     Occupancy& occ = side == Side::Buy ? bidOcc_ : askOcc_;
@@ -263,12 +325,12 @@ inline void OrderBook::recycleLevel(Side side, std::uint32_t tick) noexcept {
 }
 
 inline void OrderBook::unlinkFull(Order* order) noexcept {
-    const Side side = order->side;
+    const Side side = static_cast<Side>(order->side);
     const std::uint32_t tick = order->tick;
     PriceLevel& level = *tryLevel(side, tick);
     level.total -= order->openQty;
     resting_ -= order->openQty;
-    level.fifo.remove(order);
+    unlink(level, slotOf(order));
     --live_;
     if (level.total == 0) {
         recycleLevel(side, tick);
@@ -276,12 +338,12 @@ inline void OrderBook::unlinkFull(Order* order) noexcept {
 }
 
 inline void OrderBook::rest(Order* order) noexcept {
-    PriceLevel& level = createLevel(order->side, order->tick);
-    level.fifo.pushBack(order);
+    PriceLevel& level = createLevel(static_cast<Side>(order->side), order->tick);
+    linkBack(level, slotOf(order));
     level.total += order->openQty;
     resting_ += order->openQty;
-    byId_[order->id] = order;
-    order->live = true;
+    byId_[order->id] = slotOf(order) + 1u;
+    order->live = 1;
     ++live_;
 }
 
@@ -312,9 +374,9 @@ inline Quantity OrderBook::available(Side aggressor, bool limited, Price limit) 
 template <typename Sink>
 void OrderBook::fillMaker(Order* maker, Quantity fill, Side takerSide, OrderId takerId,
                           std::uint64_t sequence, Sink&& sink) {
-    const Side makerSide = maker->side;
+    const Side makerSide = static_cast<Side>(maker->side);
     const std::uint32_t tick = maker->tick;
-    const Price price = maker->price;
+    const Price price = priceOf(*maker);
     const OrderId makerId = maker->id;
     PriceLevel& level = *tryLevel(makerSide, tick);
     maker->openQty -= fill;
@@ -325,9 +387,9 @@ void OrderBook::fillMaker(Order* maker, Quantity fill, Side takerSide, OrderId t
     if (maker->openQty != 0) {
         return;
     }
-    level.fifo.remove(maker);
-    byId_[makerId] = nullptr;
-    maker->live = false;
+    unlink(level, slotOf(maker));
+    byId_[makerId] = 0;
+    maker->live = 0;
     --live_;
     release(maker);
     if (level.total == 0) {
@@ -341,7 +403,7 @@ void OrderBook::take(Side aggressor, bool limited, Price limit, OrderId takerId,
     const Side makerSide = oppositeSide(aggressor);
     while (remaining > 0) {
         const std::uint32_t best = aggressor == Side::Buy ? bestAsk_ : bestBid_;
-        if (best == Occupancy::npos) {
+        if (best == Occupancy::npos) [[unlikely]] {
             return;
         }
         const Price price = indexToPrice(config_, best);
@@ -354,7 +416,7 @@ void OrderBook::take(Side aggressor, bool limited, Price limit, OrderId takerId,
             }
         }
         PriceLevel* level = tryLevel(makerSide, best);
-        Order* maker = level->fifo.front();
+        Order* maker = &orders_[level->head];
         const Quantity fill = remaining < maker->openQty ? remaining : maker->openQty;
         remaining -= fill;
         fillMaker(maker, fill, aggressor, takerId, sequence, sink);
@@ -364,14 +426,13 @@ void OrderBook::take(Side aggressor, bool limited, Price limit, OrderId takerId,
 template <typename Sink>
 void OrderBook::reprice(Order* order, Price newPrice, std::uint32_t newTick, Quantity newQty,
                         std::uint64_t sequence, Sink&& sink) {
-    const Side side = order->side;
+    const Side side = static_cast<Side>(order->side);
     const OrderId id = order->id;
     pulled_ += order->openQty;
     unlinkFull(order);
     admitted_ += newQty;
-    order->id = id;
-    order->side = side;
-    order->price = newPrice;
+    order->id = static_cast<std::uint32_t>(id);
+    order->side = static_cast<std::uint8_t>(side);
     order->tick = newTick;
     order->openQty = newQty;
     Quantity remaining = newQty;
@@ -380,8 +441,8 @@ void OrderBook::reprice(Order* order, Price newPrice, std::uint32_t newTick, Qua
     if (remaining > 0) {
         rest(order);
     } else {
-        byId_[id] = nullptr;
-        order->live = false;
+        byId_[id] = 0;
+        order->live = 0;
         release(order);
     }
     sink.on(Event::modify(sequence, side, id, newPrice, newQty));
@@ -424,7 +485,7 @@ void OrderBook::add(const NewOrder& order, Sink&& sink) {
         sink.on(Event::reject(order.sequence, order.id, RejectReason::OutOfRange));
         return;
     }
-    if (byId_[order.id] != nullptr) {
+    if (byId_[order.id] != 0) {
         sink.on(Event::reject(order.sequence, order.id, RejectReason::DuplicateId));
         return;
     }
@@ -450,9 +511,8 @@ void OrderBook::add(const NewOrder& order, Sink&& sink) {
     }
     if (rests) {
         Order* resting = acquire();
-        resting->id = order.id;
-        resting->side = order.side;
-        resting->price = order.price;
+        resting->id = static_cast<std::uint32_t>(order.id);
+        resting->side = static_cast<std::uint8_t>(order.side);
         resting->openQty = remaining;
         resting->tick = tick;
         rest(resting);
@@ -471,13 +531,13 @@ void OrderBook::cancel(const CancelRequest& request, Sink&& sink) {
         sink.on(Event::reject(request.sequence, request.id, RejectReason::UnknownOrder));
         return;
     }
-    const Side side = order->side;
+    const Side side = static_cast<Side>(order->side);
     const OrderId id = order->id;
-    const Price price = order->price;
+    const Price price = priceOf(*order);
     const Quantity quantity = order->openQty;
     pulled_ += quantity;
     unlinkFull(order);
-    byId_[id] = nullptr;
+    byId_[id] = 0;
     release(order);
     sink.on(Event::cancel(request.sequence, side, id, price, quantity));
 }
@@ -491,20 +551,20 @@ void OrderBook::modify(const ModifyRequest& request, Sink&& sink) {
     if (!prepareModify(request, sink, order, tick)) {
         return;
     }
-    if (request.price == order->price && request.quantity < order->openQty) {
+    const Price current = priceOf(*order);
+    const Side side = static_cast<Side>(order->side);
+    if (request.price == current && request.quantity < order->openQty) {
         const Quantity delta = order->openQty - request.quantity;
-        PriceLevel& level = *tryLevel(order->side, order->tick);
+        PriceLevel& level = *tryLevel(side, order->tick);
         order->openQty = request.quantity;
         level.total -= delta;
         resting_ -= delta;
         pulled_ += delta;
-        sink.on(Event::modify(request.sequence, order->side, order->id, order->price,
-                              request.quantity));
+        sink.on(Event::modify(request.sequence, side, order->id, current, request.quantity));
         return;
     }
-    if (request.price == order->price && request.quantity == order->openQty) {
-        sink.on(Event::modify(request.sequence, order->side, order->id, order->price,
-                              request.quantity));
+    if (request.price == current && request.quantity == order->openQty) {
+        sink.on(Event::modify(request.sequence, side, order->id, current, request.quantity));
         return;
     }
     reprice(order, request.price, tick, request.quantity, request.sequence, sink);
@@ -556,8 +616,9 @@ void OrderBook::visit(Fn&& fn) const {
         if (level == nullptr) {
             continue;
         }
-        for (Order* order = level->fifo.front(); order != nullptr; order = order->hook.next) {
-            fn(Side::Buy, order->price, order->id, order->openQty);
+        for (std::uint32_t slot = level->head; slot != kNilOrder; slot = orders_[slot].next) {
+            const Order& order = orders_[slot];
+            fn(Side::Buy, priceOf(order), order.id, order.openQty);
         }
     }
     for (std::uint32_t tick = bestAsk_; tick != Occupancy::npos; tick = askOcc_.next(tick)) {
@@ -565,8 +626,9 @@ void OrderBook::visit(Fn&& fn) const {
         if (level == nullptr) {
             continue;
         }
-        for (Order* order = level->fifo.front(); order != nullptr; order = order->hook.next) {
-            fn(Side::Ask, order->price, order->id, order->openQty);
+        for (std::uint32_t slot = level->head; slot != kNilOrder; slot = orders_[slot].next) {
+            const Order& order = orders_[slot];
+            fn(Side::Ask, priceOf(order), order.id, order.openQty);
         }
     }
 }
@@ -632,22 +694,24 @@ inline AuditStatus OrderBook::audit() const noexcept {
             }
             Quantity sum = 0;
             std::uint32_t count = 0;
-            const Order* prev = nullptr;
-            for (Order* order = level->fifo.front(); order != nullptr;
-                 prev = order, order = order->hook.next) {
+            std::uint32_t prevSlot = kNilOrder;
+            for (std::uint32_t slot = level->head; slot != kNilOrder;) {
+                Order* order = &orders_[slot];
                 if (++count > config_.maxOrders) {
                     return AuditStatus::Link;
                 }
-                if (order->hook.prev != prev || !order->live || order->openQty == 0 ||
-                    order->side != side || order->tick != tick || byId_[order->id] != order ||
-                    order->price != indexToPrice(config_, tick)) {
+                if (order->prev != prevSlot || order->live == 0 || order->openQty == 0 ||
+                    static_cast<Side>(order->side) != side || order->tick != tick ||
+                    byId_[order->id] != slot + 1u) {
                     return AuditStatus::Link;
                 }
                 order->auditMark = epoch;
                 sum += order->openQty;
                 ++seen;
+                prevSlot = slot;
+                slot = order->next;
             }
-            if (level->fifo.back() != prev || level->fifo.size() != count || level->total != sum) {
+            if (level->tail != prevSlot || level->count != count || level->total != sum) {
                 return AuditStatus::LevelTotal;
             }
         }
@@ -664,11 +728,12 @@ inline AuditStatus OrderBook::audit() const noexcept {
     }
     if (config_.maxOrderId <= 100000u) {
         for (OrderId id = 1; id <= config_.maxOrderId; ++id) {
-            Order* order = byId_[id];
-            if (order == nullptr) {
+            const std::uint32_t slot = byId_[id];
+            if (slot == 0) {
                 continue;
             }
-            if (order->auditMark != epoch || order->id != id || !order->live) {
+            const Order* order = &orders_[slot - 1u];
+            if (order->auditMark != epoch || order->id != id || order->live == 0) {
                 return AuditStatus::IdMap;
             }
         }

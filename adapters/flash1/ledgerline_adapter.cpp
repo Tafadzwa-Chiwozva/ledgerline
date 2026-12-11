@@ -12,6 +12,7 @@
 // not OrderBook::modify. engine_on_batch is intentionally not exported.
 
 #include "ledgerline/order_book.hpp"
+#include "ledgerline/reference_book.hpp"
 #include "matching_engine_api.h"
 
 #include <algorithm>
@@ -27,6 +28,12 @@
 #endif
 
 namespace {
+
+#if defined(LEDGERLINE_REFERENCE_BOOK)
+using EngineBook = ledgerline::ReferenceBook;
+#else
+using EngineBook = ledgerline::OrderBook;
+#endif
 
 // LEDGERLINE_FLASH1_TICKS overrides the index width. Unset means 2^17, which
 // covers the canonical seed-23 spans. Set it to 2000000 to measure the wide
@@ -61,7 +68,7 @@ ledgerline::BookConfig defaultConfig() {
 struct State {
     const me_transport_t* transport = nullptr;
     void* sink = nullptr;
-    std::unique_ptr<ledgerline::OrderBook> book;
+    std::unique_ptr<EngineBook> book;
     bool sawPrice = false;
     std::int64_t minPrice = 0;
     std::int64_t maxPrice = 0;
@@ -197,7 +204,7 @@ void adoptWindow() {
     config.minPrice = ledgerline::Price::fromRaw(origin);
     config.tickCount = ticks;
     try {
-        g.book = std::make_unique<ledgerline::OrderBook>(config);
+        g.book = std::make_unique<EngineBook>(config);
     } catch (const std::exception&) {
         g.book.reset();
     }
@@ -210,7 +217,7 @@ void ensure() {
         return;
     }
     try {
-        g.book = std::make_unique<ledgerline::OrderBook>(defaultConfig());
+        g.book = std::make_unique<EngineBook>(defaultConfig());
     } catch (const std::exception&) {
         g.book.reset();
     }
@@ -226,7 +233,7 @@ void engine_init(uint64_t /*seed*/, const me_transport_t* transport, void* repor
     g.sink = report_sink;
     g.windowFloor = windowFloor();
     try {
-        g.book = std::make_unique<ledgerline::OrderBook>(defaultConfig());
+        g.book = std::make_unique<EngineBook>(defaultConfig());
     } catch (const std::exception&) {
         g.book.reset();
     }
